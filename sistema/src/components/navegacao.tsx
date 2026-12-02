@@ -9,7 +9,7 @@ const MODULOS = [
   { href: "/", rotulo: "Hoje", icone: "inicio" },
   { href: "/estoque", rotulo: "Estoque", icone: "estoque" },
   { href: "/compras", rotulo: "Compras", icone: "compras", breve: true },
-  { href: "/fichas", rotulo: "Fichas", icone: "fichas", breve: true },
+  { href: "/fichas", rotulo: "Fichas", icone: "fichas" },
   { href: "/cardapio", rotulo: "Cardápio", icone: "cardapio" },
   { href: "/como-funciona", rotulo: "Ajuda", icone: "ajuda" },
 ];

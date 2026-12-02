@@ -9,7 +9,7 @@ import { useEstoque } from "./estoque/use-estoque";
 const MODULOS = [
   { href: "/estoque", titulo: "Estoque", texto: "Entradas, saídas, alertas e contagem.", icone: "estoque", pronto: true },
   { href: "/cardapio", titulo: "Cardápio", texto: "Produtos, preços e variações.", icone: "cardapio", pronto: true },
-  { href: "/fichas", titulo: "Fichas técnicas", texto: "Custo e margem de cada item.", icone: "fichas", pronto: false },
+  { href: "/fichas", titulo: "Fichas técnicas", texto: "Custo e margem de cada item.", icone: "fichas", pronto: true },
   { href: "/vendas", titulo: "Vendas", texto: "Baixa automática pelo GrandChef.", icone: "vendas", pronto: false },
   { href: "/compras", titulo: "Compras", texto: "Lista guiada e pedidos.", icone: "compras", pronto: false },
   { href: "/fechamento", titulo: "Fechamento", texto: "Resultado da semana.", icone: "fechamento", pronto: false },

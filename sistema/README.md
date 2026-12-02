@@ -25,11 +25,11 @@ Sistema de gestão do Café da Mantiqueira, construído **módulo por módulo** 
 |---|---|---|---|
 | 0 | Login e perfis (admin, gerente, garçom, cozinha, caixa) | pronto | `/login` |
 | 1 | **Insumos e estoque**: entradas com custo e validade (lotes), saídas com motivo, FIFO, alertas de mínimo e vencimento, contagem com ajuste registrado, histórico e consumo, foto da nota | pronto (MVP) | `/estoque` |
-| 2 | Fichas técnicas: receita de cada item do cardápio em insumos, custo e margem | a fazer | `/fichas` |
+| 2 | **Fichas técnicas**: receita de cada item em insumos e preparos da casa, custo por porção, custo cheio (com gás, energia, mão de obra), margem e CMV%. Carga inicial feita a partir da planilha de custos do café (`supabase/carga_planilha_fichas.py`) | pronto (MVP) | `/fichas` |
 | 3 | Vendas: importação do GrandChef (o `coletor.mjs` já lê de lá) e baixa automática pela ficha técnica, CMV | a fazer | `/vendas` |
 | 4 | Compras: lista de compra guiada, pedido ao fornecedor "a receber", recebimento vira entrada | a fazer | `/compras` |
 | 5 | Fechamento semanal: faturamento, CMV, desperdício, resíduo | a fazer | `/fechamento` |
-| — | Cardápio (produtos, preços, variações). Base das fichas técnicas | pronto | `/cardapio` |
+| — | Cardápio (produtos reais do café, preços, variações, preparos da casa) | pronto | `/cardapio` |
 
 ## Como o módulo de estoque funciona
 

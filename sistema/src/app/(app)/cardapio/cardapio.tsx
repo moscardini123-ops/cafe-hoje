@@ -165,6 +165,7 @@ function CartaoProduto({
           <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
             <span>{DESTINOS[p.destino]}</span>
             {temOpcoes && <span className="etiqueta bg-accent/30 text-foreground">com opções</span>}
+            {p.preparo && <span className="etiqueta bg-border text-muted">preparo da casa</span>}
             {!p.ativo && <span className="etiqueta bg-border text-muted">inativo</span>}
             {p.descricao && <span className="hidden truncate sm:inline">· {p.descricao}</span>}
           </p>

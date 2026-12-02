@@ -25,6 +25,7 @@ export interface Produto {
   ativo: boolean;
   ordem: number;
   imagem_url: string | null;
+  preparo: boolean;
 }
 
 export interface GrupoOpcoes {
@@ -217,3 +218,56 @@ export const diasAte = (iso: string | null) => {
   const hoje = new Date(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date()) + "T12:00:00");
   return Math.round((new Date(iso + "T12:00:00").getTime() - hoje.getTime()) / 864e5);
 };
+
+// ---------------- Fichas técnicas ----------------
+export interface Ficha {
+  produto_id: string;
+  rendimento: number;
+  modo_preparo: string;
+  custo_extra: number;
+}
+
+export interface FichaItem {
+  id: string;
+  produto_id: string;
+  opcao_id: string | null;
+  insumo_id: string | null;
+  sub_produto_id: string | null;
+  eh_preparo: boolean;
+  quantidade: number;
+  unidade: Unidade;
+  quantidade_base: number;
+  ordem: number;
+  // da view v_ficha_itens
+  insumo_nome: string;
+  insumo_unidade: Unidade;
+  custo_medio: number;
+  custo: number;
+}
+
+/** Linha da view v_fichas_custo */
+export interface FichaCusto {
+  produto_id: string;
+  nome: string;
+  categoria_id: string;
+  preco: number;
+  ativo: boolean;
+  preparo: boolean;
+  tem_ficha: boolean;
+  rendimento: number | null;
+  custo_extra: number;
+  custo_receita: number;
+  custo_porcao: number;
+  custo_cheio: number;
+  margem: number;
+  cmv_pct: number | null;
+  itens: number;
+  itens_sem_custo: number;
+}
+
+/** Unidades aceitas numa ficha para um insumo controlado em `u`. */
+export const unidadesCompativeis = (u: Unidade): Unidade[] =>
+  u === "kg" ? ["g", "kg"] : u === "g" ? ["g", "kg"] : u === "l" ? ["ml", "l"] : u === "ml" ? ["ml", "l"] : [u];
+
+/** Faixa de CMV: até 30% bom, até 40% atenção, acima disso alto. */
+export const faixaCmv = (pct: number | null) => (pct == null ? "none" : pct <= 30 ? "ok" : pct <= 40 ? "atencao" : "alto");
