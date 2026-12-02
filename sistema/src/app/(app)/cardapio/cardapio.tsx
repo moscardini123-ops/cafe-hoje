@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Icone } from "@/components/icone";
 import { brl, DESTINOS, type Categoria, type Produto } from "@/lib/tipos";
 import { useCardapio } from "./use-cardapio";
 import { EditorProduto } from "./editor-produto";
@@ -48,7 +49,15 @@ export function Cardapio() {
   if (carregando) return <p className="text-muted">Carregando cardápio…</p>;
 
   return (
-    <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+    <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:gap-4">
+      <header className="flex items-center gap-2 lg:hidden">
+        <h1 className="mr-auto text-xl font-semibold">Cardápio</h1>
+        {gestor && (
+          <button className="botao-primario" onClick={() => setEditando("novo")} disabled={dados.categorias.length === 0}>
+            <Icone nome="mais" className="h-4 w-4" />Produto
+          </button>
+        )}
+      </header>
       <PainelCategorias
         supabase={supabase}
         categorias={dados.categorias}
@@ -62,20 +71,21 @@ export function Cardapio() {
 
       <section className="flex-1 min-w-0">
         <header className="mb-3 flex flex-wrap items-center gap-2">
-          <h1 className="text-xl font-semibold mr-auto">Cardápio</h1>
-          <input
-            className="campo !w-48 sm:!w-64"
-            placeholder="Buscar produto…"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-          />
-          <label className="flex items-center gap-1 text-sm text-muted">
-            <input type="checkbox" checked={mostrarInativos} onChange={(e) => setMostrarInativos(e.target.checked)} />
-            mostrar inativos
+          <h1 className="mr-auto hidden text-xl font-semibold lg:block">Cardápio</h1>
+          <label className="relative min-w-0 flex-1 lg:max-w-xs lg:flex-none">
+            <Icone nome="busca" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+            <input className="campo !pl-9" placeholder="Buscar produto…" value={busca} onChange={(e) => setBusca(e.target.value)} />
           </label>
+          <button
+            className={`rounded-full border px-3 py-1.5 text-xs ${mostrarInativos ? "border-primary bg-primary/10 text-primary" : "border-border bg-card text-muted"}`}
+            onClick={() => setMostrarInativos(!mostrarInativos)}
+            aria-pressed={mostrarInativos}
+          >
+            {mostrarInativos ? "com inativos" : "só ativos"}
+          </button>
           {gestor && (
-            <button className="botao-primario" onClick={() => setEditando("novo")} disabled={dados.categorias.length === 0}>
-              + Produto
+            <button className="botao-primario hidden lg:inline-flex" onClick={() => setEditando("novo")} disabled={dados.categorias.length === 0}>
+              <Icone nome="mais" className="h-4 w-4" />Produto
             </button>
           )}
         </header>
@@ -89,19 +99,19 @@ export function Cardapio() {
         )}
 
         {dados.categorias.length === 0 && (
-          <p className="text-muted">Nenhuma categoria ainda. Crie a primeira no painel ao lado.</p>
+          <p className="text-muted">Nenhuma categoria ainda. Crie a primeira em &ldquo;gerenciar categorias&rdquo;.</p>
         )}
         {produtos.length === 0 && dados.categorias.length > 0 && (
           <p className="text-muted">Nenhum produto encontrado.</p>
         )}
 
         {categoriasVisiveis.map((c) => (
-          <div key={c.id} className="mb-6">
-            <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-muted">
+          <div key={c.id} className="mb-5">
+            <h2 className="mb-1 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted">
               {c.nome}
               {!c.ativo && <span className="etiqueta bg-border text-muted">categoria inativa</span>}
             </h2>
-            <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            <ul className="divide-y divide-border rounded-xl border border-border bg-card">
               {(porCategoria.get(c.id) ?? []).map((p) => (
                 <CartaoProduto
                   key={p.id}
@@ -148,23 +158,24 @@ function CartaoProduto({
   aoAlternar: () => void;
 }) {
   return (
-    <li className={`rounded-xl border border-border bg-card p-3 ${p.ativo ? "" : "opacity-60"}`}>
-      <div className="flex items-start gap-2">
-        <button className="flex-1 min-w-0 text-left" onClick={aoEditar} disabled={!gestor}>
-          <p className="font-medium leading-tight">{p.nome}</p>
-          {p.descricao && <p className="mt-0.5 line-clamp-2 text-xs text-muted">{p.descricao}</p>}
+    <li className={p.ativo ? "" : "opacity-60"}>
+      <div className="flex min-h-14 items-center gap-2 px-3 py-2">
+        <button className="min-w-0 flex-1 text-left" onClick={aoEditar} disabled={!gestor}>
+          <p className="truncate font-medium">{p.nome}</p>
+          <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
+            <span>{DESTINOS[p.destino]}</span>
+            {temOpcoes && <span className="etiqueta bg-accent/30 text-foreground">com opções</span>}
+            {!p.ativo && <span className="etiqueta bg-border text-muted">inativo</span>}
+            {p.descricao && <span className="hidden truncate sm:inline">· {p.descricao}</span>}
+          </p>
         </button>
-        <p className="font-semibold whitespace-nowrap">{brl(p.preco)}</p>
-      </div>
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        <span className="etiqueta bg-primary/10 text-primary">{DESTINOS[p.destino]}</span>
-        {temOpcoes && <span className="etiqueta bg-accent/30">com opções</span>}
-        {!p.ativo && <span className="etiqueta bg-border text-muted">inativo</span>}
+        <p className="whitespace-nowrap font-semibold tabular-nums">{brl(p.preco)}</p>
         {gestor && (
-          <button className="ml-auto text-xs text-muted hover:underline" onClick={aoAlternar}>
-            {p.ativo ? "desativar" : "ativar"}
+          <button className="rounded-md p-1 text-muted hover:text-primary" onClick={aoAlternar} title={p.ativo ? "Tirar do cardápio" : "Voltar ao cardápio"} aria-label={p.ativo ? "Tirar do cardápio" : "Voltar ao cardápio"}>
+            <Icone nome={p.ativo ? "ok" : "fechar"} className="h-5 w-5" />
           </button>
         )}
+        {gestor && <button className="text-muted" onClick={aoEditar} aria-label="Editar"><Icone nome="seguir" className="h-4 w-4" /></button>}
       </div>
     </li>
   );

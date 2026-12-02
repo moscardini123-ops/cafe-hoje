@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Icone } from "@/components/icone";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { brl, DESTINOS, type Categoria, type Destino, type GrupoOpcoes, type Opcao, type Produto } from "@/lib/tipos";
 
@@ -97,7 +98,7 @@ export function EditorProduto({ supabase, produto, categorias, categoriaInicial,
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold">{produto ? "Editar produto" : "Novo produto"}</h2>
-          <button className="botao-secundario !px-2 !py-1" onClick={aoFechar} aria-label="Fechar">✕</button>
+          <button className="botao-secundario !px-2" onClick={aoFechar} aria-label="Fechar"><Icone nome="fechar" /></button>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
