@@ -40,6 +40,7 @@ export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExi
     tipo: (insumo?.tipo ?? "producao") as TipoInsumo,
     localizacao: insumo?.localizacao ?? localizacoes[0] ?? "",
     categoria: insumo?.categoria ?? categoriaInicial ?? categorias[0] ?? "Geral",
+    preco: insumo?.ultimo_custo ? insumo.ultimo_custo.toFixed(2).replace(".", ",") : "",
     unidade: (insumo?.unidade ?? "un") as Unidade,
     estoque_minimo: insumo ? String(insumo.estoque_minimo).replace(".", ",") : "",
     contar_semanal: insumo?.contar_semanal ?? false,
@@ -64,6 +65,10 @@ export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExi
       ? await supabase.from("insumos").update(dados).eq("id", insumo.id).select("id").single()
       : await supabase.from("insumos").insert(dados).select("id").single();
     setSalvando(false);
+    const precoNovo = f.preco ? numeroBR(f.preco) : NaN;
+    if (!isNaN(precoNovo) && precoNovo >= 0 && r.data && precoNovo !== (insumo?.ultimo_custo ?? NaN)) {
+      await supabase.rpc("definir_preco", { p_insumo: r.data.id, p_preco: Number(precoNovo.toFixed(4)) });
+    }
     if (r.error) {
       return avisar(
         /row-level security/i.test(r.error.message) ? "Só administradores e gerentes criam insumos. Peça para alguém com esse acesso."
@@ -120,6 +125,9 @@ export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExi
               {(Object.keys(UNIDADES) as Unidade[]).map((u) => <option key={u} value={u}>{UNIDADES[u]}</option>)}
             </select>
             <span className="block text-xs text-muted">Farinha em quilo, leite em litro, ovo em unidade, guardanapo em pacote.</span></label>
+          <label className="space-y-1"><span className="text-sm font-medium">Preço de compra <span className="text-muted">(R$ por {f.unidade}, opcional)</span></span>
+            <input id="ins-preco" className="campo" inputMode="decimal" placeholder="0,00" value={f.preco} onChange={(e) => set("preco", e.target.value)} />
+            <span className="block text-xs text-muted">Quanto custa 1 {f.unidade}. A próxima compra atualiza sozinho.</span></label>
           {maisOpcoes && (<>
           <label className="space-y-1"><span className="text-sm font-medium">Tipo de item</span>
             <select id="ins-tipo" className="campo" value={f.tipo} onChange={(e) => set("tipo", e.target.value)}>
