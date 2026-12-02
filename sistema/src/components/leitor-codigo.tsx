@@ -113,12 +113,12 @@ export function LeitorCodigo({ aoLer, aoFechar, titulo = "Aponte para o código 
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-black text-white" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-black text-white" role="dialog" aria-modal="true">
       <div className="flex items-center justify-between px-4 py-3">
         <p className="font-medium">{titulo}</p>
         <button className="rounded-lg border border-white/40 px-3 py-1 text-sm" onClick={aoFechar}>Cancelar</button>
       </div>
-      <div className="relative flex-1 overflow-hidden bg-black">
+      <div className="relative h-[55dvh] min-h-[220px] shrink-0 overflow-hidden bg-black">
         <video ref={video} className="h-full w-full object-cover" muted autoPlay playsInline />
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className={`h-36 w-80 max-w-[85%] rounded-xl border-4 ${estado === "lendo" ? "border-white/80" : "border-white/30"}`} />
@@ -126,7 +126,7 @@ export function LeitorCodigo({ aoLer, aoFechar, titulo = "Aponte para o código 
         {estado === "abrindo" && <p className="absolute inset-x-0 bottom-3 text-center text-sm text-white/80">Abrindo a câmera…</p>}
         {estado === "lendo" && <p className="absolute inset-x-0 bottom-3 text-center text-sm text-white/80">Encaixe o código no quadro. Ele é lido sozinho.</p>}
       </div>
-      <div className="space-y-2 p-3">
+      <div className="space-y-2 p-3 pb-[max(12px,env(safe-area-inset-bottom))]">
         {erro && <p className="rounded-lg bg-amber-500/20 px-3 py-2 text-sm text-amber-200">{erro}</p>}
         <div className="flex gap-2">
           <label className={`flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border border-white/40 px-3 py-2 text-sm ${lendoFoto ? "opacity-60" : ""}`}>

@@ -96,12 +96,12 @@ export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExi
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" onClick={aoFechar}>
-      <div className="w-full max-w-lg rounded-t-2xl bg-card p-5 shadow-xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-        <div className="mb-4 flex items-center justify-between">
+      <div className="flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-2xl bg-card shadow-xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="flex items-center justify-between px-5 pt-5 pb-3">
           <h2 className="text-lg font-semibold">{insumo ? "Editar insumo" : "Novo insumo"}</h2>
           <button className="botao-secundario !px-2" onClick={aoFechar} aria-label="Fechar"><Icone nome="fechar" /></button>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid flex-1 gap-3 overflow-y-auto px-5 pb-3 sm:grid-cols-2">
           <label className="space-y-1 sm:col-span-2"><span className="text-sm font-medium">Nome</span>
             <input id="ins-nome" className="campo" value={f.nome} onChange={(e) => set("nome", e.target.value)} autoFocus={!insumo} /></label>
           <label className="space-y-1"><span className="text-sm font-medium">Marca <span className="text-muted">(principal)</span></span>
@@ -152,8 +152,8 @@ export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExi
           <label className="space-y-1 sm:col-span-2"><span className="text-sm font-medium">Observação</span>
             <input id="ins-obs" className="campo" value={f.observacao} onChange={(e) => set("observacao", e.target.value)} /></label>
         </div>
-        <div className="mt-4 flex gap-2">
-          <button className="botao-primario" onClick={salvar} disabled={salvando}>{salvando ? "Salvando…" : insumo ? "Salvar" : "Criar insumo"}</button>
+        <div className="flex gap-2 border-t border-border px-5 py-3">
+          <button className="botao-primario flex-1" onClick={salvar} disabled={salvando}>{salvando ? "Salvando…" : insumo ? "Salvar" : "Criar insumo"}</button>
           <button className="botao-secundario" onClick={aoFechar}>Cancelar</button>
         </div>
       </div>
