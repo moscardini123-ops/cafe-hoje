@@ -9,7 +9,7 @@ type Props = { aoLer: (codigo: string) => void; aoFechar: () => void; titulo?: s
 export function LeitorCodigo({ aoLer, aoFechar, titulo = "Aponte para o código de barras" }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const aoLerRef = useRef(aoLer);
-  aoLerRef.current = aoLer;
+  useEffect(() => { aoLerRef.current = aoLer; }, [aoLer]);
   const [estado, setEstado] = useState<"abrindo" | "lendo" | "erro">("abrindo");
   const [erro, setErro] = useState<string | null>(null);
   const [manual, setManual] = useState("");
