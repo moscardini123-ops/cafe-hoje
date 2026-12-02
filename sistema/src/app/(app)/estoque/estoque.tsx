@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Icone } from "@/components/icone";
 import { brl, dataBR, diasAte, qtd, type ItemEstoque } from "@/lib/tipos";
 import { useEstoque } from "./use-estoque";
 
@@ -10,7 +12,8 @@ type Filtro = "todos" | "alertas" | "semanal";
 export function Estoque() {
   const { itens, carregando, erro, gestor } = useEstoque();
   const [busca, setBusca] = useState("");
-  const [filtro, setFiltro] = useState<Filtro>("todos");
+  const params = useSearchParams();
+  const [filtro, setFiltro] = useState<Filtro>((params.get("filtro") as Filtro) || "todos");
 
   const ativos = useMemo(() => itens.filter((i) => i.ativo), [itens]);
   const alertas = useMemo(() => ativos.filter((i) => i.abaixo_minimo || i.qtd_vencida > 0 || i.qtd_vencendo_7d > 0), [ativos]);
@@ -36,11 +39,13 @@ export function Estoque() {
 
   return (
     <div className="max-w-5xl">
-      <header className="mb-4 flex flex-wrap items-center gap-2">
-        <h1 className="mr-auto text-xl font-semibold">Estoque</h1>
-        <Link href="/estoque/entrada" className="botao-primario">+ Entrada</Link>
-        <Link href="/estoque/saida" className="botao-secundario">− Saída</Link>
-        <Link href="/estoque/contagem" className="botao-secundario">Contagem</Link>
+      <header className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <h1 className="text-xl font-semibold sm:mr-auto">Estoque</h1>
+        <div className="grid grid-cols-3 gap-2 sm:flex">
+          <Link href="/estoque/entrada" className="botao-primario"><Icone nome="entrada" className="h-4 w-4" />Entrada</Link>
+          <Link href="/estoque/saida" className="botao-secundario"><Icone nome="saida" className="h-4 w-4" />Saída</Link>
+          <Link href="/estoque/contagem" className="botao-secundario"><Icone nome="contagem" className="h-4 w-4" />Contagem</Link>
+        </div>
       </header>
 
       {erro && <p className="mb-3 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{erro}</p>}
@@ -53,18 +58,21 @@ export function Estoque() {
       </div>
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <input className="campo !w-56" placeholder="Buscar insumo…" value={busca} onChange={(e) => setBusca(e.target.value)} />
-        <div className="flex rounded-lg border border-border bg-card p-0.5 text-sm">
-          {([["todos", "Todos"], ["alertas", `Alertas (${alertas.length})`], ["semanal", "Contagem semanal"]] as [Filtro, string][]).map(([f, r]) => (
-            <button key={f} className={`rounded-md px-3 py-1 ${filtro === f ? "bg-primary text-primary-foreground" : ""}`} onClick={() => setFiltro(f)}>{r}</button>
+        <label className="relative flex-1 min-w-[180px] sm:max-w-xs">
+          <Icone nome="busca" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+          <input className="campo !pl-9" placeholder="Buscar insumo…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+        </label>
+        <div className="flex rounded-xl border border-border bg-card p-0.5 text-sm">
+          {([["todos", "Todos"], ["alertas", `Alertas${alertas.length ? ` · ${alertas.length}` : ""}`], ["semanal", "Semanal"]] as [Filtro, string][]).map(([f, r]) => (
+            <button key={f} className={`min-h-9 rounded-lg px-3 ${filtro === f ? "bg-primary text-primary-foreground" : ""} ${f === "alertas" && alertas.length && filtro !== f ? "text-danger" : ""}`} onClick={() => setFiltro(f)}>{r}</button>
           ))}
         </div>
-        <div className="ml-auto flex gap-3 text-sm">
-          <Link href="/estoque/movimentos" className="text-primary hover:underline">Histórico</Link>
-          <Link href="/estoque/inventario" className="text-primary hover:underline">Inventário inicial</Link>
-          <Link href="/como-funciona" className="text-primary hover:underline">Como funciona</Link>
-          {gestor && <Link href="/estoque/insumos" className="text-primary hover:underline">Cadastro de insumos</Link>}
-        </div>
+      </div>
+      <div className="mb-4 flex gap-2 overflow-x-auto pb-1 text-sm [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <Atalho href="/estoque/movimentos" icone="historico" rotulo="Histórico" />
+        <Atalho href="/estoque/inventario" icone="inventario" rotulo="Inventário inicial" />
+        {gestor && <Atalho href="/estoque/insumos" icone="cadastro" rotulo="Cadastro de insumos" />}
+        <Atalho href="/como-funciona" icone="ajuda" rotulo="Como funciona" />
       </div>
 
       {ativos.length === 0 && <p className="text-muted">Nenhum insumo cadastrado. {gestor && <Link href="/estoque/insumos" className="text-primary underline">Cadastre o primeiro</Link>}.</p>}
@@ -82,11 +90,19 @@ export function Estoque() {
   );
 }
 
+function Atalho({ href, icone, rotulo }: { href: string; icone: string; rotulo: string }) {
+  return (
+    <Link href={href} className="flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm hover:border-primary">
+      <Icone nome={icone} className="h-4 w-4 text-muted" />{rotulo}
+    </Link>
+  );
+}
+
 function Indicador({ rotulo, valor, alerta }: { rotulo: string; valor: string; alerta?: boolean }) {
   return (
     <div className={`rounded-xl border p-3 ${alerta ? "border-danger/40 bg-danger/5" : "border-border bg-card"}`}>
       <p className="text-xs text-muted">{rotulo}</p>
-      <p className={`text-lg font-semibold ${alerta ? "text-danger" : ""}`}>{valor}</p>
+      <p className={`text-lg font-semibold tabular-nums ${alerta ? "text-danger" : ""}`}>{valor}</p>
     </div>
   );
 }
@@ -95,9 +111,9 @@ function LinhaInsumo({ item: i }: { item: ItemEstoque }) {
   const dias = diasAte(i.proximo_vencimento);
   return (
     <li>
-      <Link href={`/estoque/${i.id}`} className="flex items-center gap-3 px-3 py-2 hover:bg-background">
+      <Link href={`/estoque/${i.id}`} className="flex min-h-14 items-center gap-3 px-3 py-2 hover:bg-background">
         <div className="min-w-0 flex-1">
-          <p className="truncate font-medium">{i.nome}</p>
+          <p className="truncate font-medium">{i.nome}{i.marca ? <span className="font-normal text-muted"> · {i.marca}</span> : ""}</p>
           <div className="flex flex-wrap gap-1.5 text-xs">
             {i.abaixo_minimo && <span className="etiqueta bg-danger/10 text-danger">abaixo do mínimo ({qtd(i.estoque_minimo, i.unidade)})</span>}
             {i.qtd_vencida > 0 && <span className="etiqueta bg-danger/10 text-danger">vencido: {qtd(i.qtd_vencida, i.unidade)}</span>}
@@ -105,13 +121,13 @@ function LinhaInsumo({ item: i }: { item: ItemEstoque }) {
               <span className="etiqueta bg-accent/30">vence em {dias} dia{dias === 1 ? "" : "s"} ({dataBR(i.proximo_vencimento)})</span>
             )}
             {i.dias_cobertura !== null && i.dias_cobertura <= 7 && !i.abaixo_minimo && <span className="etiqueta bg-accent/30">dura ~{i.dias_cobertura} dias</span>}
-            {i.contar_semanal && <span className="etiqueta bg-border text-muted">contagem semanal</span>}
           </div>
         </div>
         <div className="text-right">
-          <p className={`font-semibold ${i.abaixo_minimo ? "text-danger" : ""}`}>{qtd(i.saldo, i.unidade)}</p>
-          <p className="text-xs text-muted">{i.custo_medio > 0 ? `${brl(i.custo_medio)}/${i.unidade} · ${brl(i.valor_estoque)}` : "sem custo"}</p>
+          <p className={`font-semibold tabular-nums ${i.abaixo_minimo ? "text-danger" : ""}`}>{qtd(i.saldo, i.unidade)}</p>
+          <p className="text-xs text-muted tabular-nums">{i.custo_medio > 0 ? `${brl(i.valor_estoque)}` : "sem custo"}</p>
         </div>
+        <Icone nome="seguir" className="h-4 w-4 shrink-0 text-muted" />
       </Link>
     </li>
   );

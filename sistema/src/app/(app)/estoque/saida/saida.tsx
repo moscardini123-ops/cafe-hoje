@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useAviso } from "@/components/aviso";
+import { Icone } from "@/components/icone";
 import { SeletorInsumo } from "@/components/seletor-insumo";
 import { EditorInsumo } from "@/components/editor-insumo";
 import { MOTIVOS, MOTIVOS_SAIDA, numeroBR, qtd, type ItemEstoque, type MotivoSaida } from "@/lib/tipos";
@@ -32,7 +33,7 @@ export function Saida() {
     setSalvando(false);
     if (error) return avisar(error.message, true);
     const faltou = Number(data ?? 0);
-    const texto = `${MOTIVOS[motivo].icone} ${qtd(q, insumo.unidade)} de ${insumo.nome} (${MOTIVOS[motivo].rotulo.toLowerCase()})`;
+    const texto = `${qtd(q, insumo.unidade)} de ${insumo.nome} (${MOTIVOS[motivo].rotulo.toLowerCase()})`;
     setUltimos((u) => [texto, ...u].slice(0, 5));
     if (faltou > 0) avisar(`Registrado, mas o sistema só tinha ${qtd(q - faltou, insumo.unidade)}. Faltaram ${qtd(faltou, insumo.unidade)}: vale conferir o estoque desse item.`, true);
     else avisar("Saída registrada.");
@@ -44,7 +45,7 @@ export function Saida() {
   return (
     <div className="max-w-lg">
       <header className="mb-4 flex items-center gap-2">
-        <Link href="/estoque" className="botao-secundario !px-2 !py-1">←</Link>
+        <Link href="/estoque" className="botao-secundario !px-2" aria-label="Voltar"><Icone nome="voltar" /></Link>
         <h1 className="text-xl font-semibold">Saída do estoque</h1>
       </header>
       <p className="mb-3 text-sm text-muted">Tudo que sai sem ser venda precisa de motivo. É aqui que o dinheiro costuma sumir.</p>
@@ -56,9 +57,9 @@ export function Saida() {
               key={m}
               type="button"
               onClick={() => setMotivo(m)}
-              className={`rounded-xl border px-2 py-3 text-center text-sm ${motivo === m ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card hover:bg-background"}`}
+              className={`flex min-h-[76px] flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2 text-center text-sm leading-tight ${motivo === m ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card hover:bg-background"}`}
             >
-              <span className="block text-xl">{MOTIVOS[m].icone}</span>
+              <Icone nome={MOTIVOS[m].icone} className="h-6 w-6" />
               {MOTIVOS[m].rotulo}
             </button>
           ))}
@@ -72,6 +73,11 @@ export function Saida() {
         <label className="block space-y-1">
           <span className="text-sm font-medium">Quantidade {insumo && <span className="text-muted">({insumo.unidade})</span>}</span>
           <input className="campo text-lg" inputMode="decimal" placeholder="0" value={quantidade} onChange={(e) => setQuantidade(e.target.value)} />
+          <span className="flex flex-wrap gap-1 pt-1">
+            {["0,5", "1", "2", "5", "10"].map((v) => (
+              <button key={v} type="button" className="rounded-full border border-border px-3 py-1 text-xs hover:bg-background" onClick={() => setQuantidade(v)}>{v}{insumo ? ` ${insumo.unidade}` : ""}</button>
+            ))}
+          </span>
         </label>
 
         <label className="block space-y-1">

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAviso } from "@/components/aviso";
+import { Icone } from "@/components/icone";
 import { dataBR, type Contagem } from "@/lib/tipos";
 import { useEstoque } from "../use-estoque";
 
@@ -41,7 +42,7 @@ export function Contagens() {
   return (
     <div className="max-w-2xl">
       <header className="mb-4 flex items-center gap-2">
-        <Link href="/estoque" className="botao-secundario !px-2 !py-1">←</Link>
+        <Link href="/estoque" className="botao-secundario !px-2" aria-label="Voltar"><Icone nome="voltar" /></Link>
         <h1 className="text-xl font-semibold">Contagem de estoque</h1>
       </header>
       <p className="mb-3 text-sm text-muted">Conte o que tem na prateleira e compare com o sistema. Toda diferença fica registrada como ajuste.</p>

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Icone } from "@/components/icone";
 import { brl, dataBR, diasAte, MOTIVOS, qtd, type Lote, type Movimento } from "@/lib/tipos";
 import { useEstoque } from "../use-estoque";
 
@@ -42,13 +43,13 @@ export function DetalheInsumo({ id }: { id: string }) {
   return (
     <div className="max-w-3xl">
       <header className="mb-4 flex items-center gap-2">
-        <Link href="/estoque" className="botao-secundario !px-2 !py-1">←</Link>
+        <Link href="/estoque" className="botao-secundario !px-2" aria-label="Voltar"><Icone nome="voltar" /></Link>
         <div className="mr-auto">
           <h1 className="text-xl font-semibold">{item.nome}</h1>
           <p className="text-xs text-muted">{item.categoria} · controle em {item.unidade}</p>
         </div>
-        <Link href="/estoque/entrada" className="botao-primario">+ Entrada</Link>
-        <Link href="/estoque/saida" className="botao-secundario">− Saída</Link>
+        <Link href="/estoque/entrada" className="botao-primario"><Icone nome="entrada" className="h-4 w-4" />Entrada</Link>
+        <Link href="/estoque/saida" className="botao-secundario"><Icone nome="saida" className="h-4 w-4" />Saída</Link>
       </header>
 
       <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -92,7 +93,7 @@ export function DetalheInsumo({ id }: { id: string }) {
           <ul className="divide-y divide-border rounded-xl border border-border bg-card text-sm">
             {movs.map((m) => (
               <li key={m.id} className="flex items-center gap-3 px-3 py-2">
-                <span className="text-lg">{MOTIVOS[m.motivo].icone}</span>
+                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${m.tipo === "entrada" ? "bg-success/10 text-success" : m.motivo === "desperdicio" ? "bg-danger/10 text-danger" : "bg-border/60 text-muted"}`}><Icone nome={MOTIVOS[m.motivo].icone} className="h-4 w-4" /></span>
                 <div className="min-w-0 flex-1">
                   <p>{MOTIVOS[m.motivo].rotulo}{m.observacao ? <span className="text-muted"> · {m.observacao}</span> : ""}</p>
                   <p className="text-xs text-muted">{dataBR(m.criado_em, true)}{m.criado_por && nomes[m.criado_por] ? ` · ${nomes[m.criado_por]}` : ""}</p>

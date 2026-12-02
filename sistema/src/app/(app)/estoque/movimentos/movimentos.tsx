@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { Icone } from "@/components/icone";
 import { brl, dataBR, MOTIVOS, qtd, type Motivo, type Movimento } from "@/lib/tipos";
 import { useEstoque } from "../use-estoque";
 
@@ -53,7 +54,7 @@ export function Movimentos() {
   return (
     <div className="max-w-3xl">
       <header className="mb-4 flex flex-wrap items-center gap-2">
-        <Link href="/estoque" className="botao-secundario !px-2 !py-1">←</Link>
+        <Link href="/estoque" className="botao-secundario !px-2" aria-label="Voltar"><Icone nome="voltar" /></Link>
         <h1 className="mr-auto text-xl font-semibold">Histórico e consumo</h1>
         <div className="flex rounded-lg border border-border bg-card p-0.5 text-sm">
           {([7, 30, 90] as Periodo[]).map((p) => (
@@ -70,7 +71,7 @@ export function Movimentos() {
               {resumo.map(([m, a]) => (
                 <li key={m} className="flex items-center justify-between">
                   <button className={`text-left hover:underline ${motivo === m ? "font-semibold" : ""}`} onClick={() => setMotivo(motivo === m ? "todos" : m)}>
-                    {MOTIVOS[m].icone} {MOTIVOS[m].rotulo} <span className="text-xs text-muted">({a.qtdItens})</span>
+                    <span className="inline-flex items-center gap-1.5"><Icone nome={MOTIVOS[m].icone} className="h-4 w-4 text-muted" />{MOTIVOS[m].rotulo} <span className="text-xs text-muted">({a.qtdItens})</span></span>
                   </button>
                   <span className={m === "desperdicio" ? "text-danger font-medium" : ""}>{brl(a.valor)}</span>
                 </li>
@@ -102,7 +103,7 @@ export function Movimentos() {
             const i = insumo(m.insumo_id);
             return (
               <li key={m.id} className="flex items-center gap-3 px-3 py-2">
-                <span className="text-lg">{MOTIVOS[m.motivo].icone}</span>
+                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${m.tipo === "entrada" ? "bg-success/10 text-success" : m.motivo === "desperdicio" ? "bg-danger/10 text-danger" : "bg-border/60 text-muted"}`}><Icone nome={MOTIVOS[m.motivo].icone} className="h-4 w-4" /></span>
                 <div className="min-w-0 flex-1">
                   <p><Link href={`/estoque/${m.insumo_id}`} className="font-medium hover:underline">{i?.nome ?? "?"}</Link> · {MOTIVOS[m.motivo].rotulo}{m.observacao ? <span className="text-muted"> · {m.observacao}</span> : ""}</p>
                   <p className="text-xs text-muted">{dataBR(m.criado_em, true)}{m.criado_por && nomes[m.criado_por] ? ` · ${nomes[m.criado_por]}` : ""}</p>

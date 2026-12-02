@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useAviso } from "@/components/aviso";
+import { Icone } from "@/components/icone";
 import { EditorInsumo } from "@/components/editor-insumo";
 import { LeitorCodigo } from "@/components/leitor-codigo";
 import { brl, numeroBR, qtd, type ItemEstoque } from "@/lib/tipos";
@@ -102,13 +103,13 @@ export function Inventario() {
   return (
     <div className="max-w-3xl pb-28">
       <header className="mb-3 flex flex-wrap items-center gap-2">
-        <Link href="/estoque" className="botao-secundario !px-2 !py-1">←</Link>
+        <Link href="/estoque" className="botao-secundario !px-2" aria-label="Voltar"><Icone nome="voltar" /></Link>
         <div className="mr-auto">
           <h1 className="text-xl font-semibold">Inventário inicial</h1>
           <p className="text-xs text-muted">Ande pela prateleira, categoria por categoria. Digite o que tem, o preço que pagou e, se souber, a validade.</p>
         </div>
-        <button className="botao-secundario" onClick={() => setLendo(true)} title="Bipar código de barras">📷 Bipar</button>
-        {gestor && <button className="botao-primario" onClick={() => setCriando({ categoria: categoriaAberta ?? undefined })}>+ Novo insumo</button>}
+        <button className="botao-secundario" onClick={() => setLendo(true)}><Icone nome="camera" className="h-4 w-4" />Bipar</button>
+        {gestor && <button className="botao-primario" onClick={() => setCriando({ categoria: categoriaAberta ?? undefined })}><Icone nome="mais" className="h-4 w-4" />Novo insumo</button>}
       </header>
       {Aviso}
 

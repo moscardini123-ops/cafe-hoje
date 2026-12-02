@@ -76,16 +76,16 @@ export type MotivoSaida = "producao" | "desperdicio" | "consumo_equipe" | "corte
 export type Motivo = MotivoEntrada | MotivoSaida;
 
 export const MOTIVOS: Record<Motivo, { rotulo: string; icone: string }> = {
-  compra: { rotulo: "Compra", icone: "🛒" },
-  devolucao: { rotulo: "Devolução", icone: "↩️" },
-  ajuste_entrada: { rotulo: "Inventário / sobra na contagem", icone: "📋" },
-  producao: { rotulo: "Produção", icone: "👩‍🍳" },
-  desperdicio: { rotulo: "Desperdício", icone: "🗑️" },
-  consumo_equipe: { rotulo: "Consumo da equipe", icone: "☕" },
-  cortesia: { rotulo: "Cortesia", icone: "🎁" },
-  degustacao: { rotulo: "Degustação", icone: "🥄" },
-  ajuste_saida: { rotulo: "Falta na contagem", icone: "📋" },
-  outro: { rotulo: "Outro", icone: "❓" },
+  compra: { rotulo: "Compra", icone: "compra" },
+  devolucao: { rotulo: "Devolução", icone: "devolucao" },
+  ajuste_entrada: { rotulo: "Inventário / sobra na contagem", icone: "ajuste_entrada" },
+  producao: { rotulo: "Produção", icone: "producao" },
+  desperdicio: { rotulo: "Desperdício", icone: "desperdicio" },
+  consumo_equipe: { rotulo: "Consumo da equipe", icone: "consumo_equipe" },
+  cortesia: { rotulo: "Cortesia", icone: "cortesia" },
+  degustacao: { rotulo: "Degustação", icone: "degustacao" },
+  ajuste_saida: { rotulo: "Falta na contagem", icone: "ajuste_saida" },
+  outro: { rotulo: "Outro", icone: "outro" },
 };
 export const MOTIVOS_SAIDA: MotivoSaida[] = ["producao", "desperdicio", "consumo_equipe", "cortesia", "degustacao", "outro"];
 

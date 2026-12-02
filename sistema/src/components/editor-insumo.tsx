@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { criarClienteNavegador } from "@/lib/supabase/client";
 import { LeitorCodigo } from "@/components/leitor-codigo";
+import { Icone } from "@/components/icone";
 import { numeroBR, TIPOS_INSUMO, UNIDADES, type CodigoBarras, type Insumo, type TipoInsumo, type Unidade } from "@/lib/tipos";
 
 type Dados = Omit<Insumo, "id" | "ativo" | "ultimo_custo">;
@@ -98,7 +99,7 @@ export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExi
       <div className="w-full max-w-lg rounded-t-2xl bg-card p-5 shadow-xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold">{insumo ? "Editar insumo" : "Novo insumo"}</h2>
-          <button className="botao-secundario !px-2 !py-1" onClick={aoFechar} aria-label="Fechar">✕</button>
+          <button className="botao-secundario !px-2" onClick={aoFechar} aria-label="Fechar"><Icone nome="fechar" /></button>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1 sm:col-span-2"><span className="text-sm font-medium">Nome</span>
@@ -140,7 +141,7 @@ export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExi
             <span className="flex gap-1">
               <input id="ins-codigo" className="campo" inputMode="numeric" placeholder="bipe ou digite o código" value={novoCod} onChange={(e) => setNovoCod(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); adicionarCodigo(novoCod); } }} />
               <button type="button" className="botao-secundario" onClick={() => adicionarCodigo(novoCod)} disabled={!novoCod.trim()}>+</button>
-              <button type="button" className="botao-secundario !px-3" onClick={() => setLendo(true)} title="Ler com a câmera">📷</button>
+              <button type="button" className="botao-secundario !px-3" onClick={() => setLendo(true)} title="Ler com a câmera" aria-label="Ler código com a câmera"><Icone nome="camera" /></button>
             </span>
             <span className="block text-xs text-muted">A embalagem diz quanto vem em cada pacote (ex.: 1 para 1 kg de farinha). Ao bipar na entrada, a quantidade já vem preenchida.</span>
           </div>

@@ -3,14 +3,15 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { Icone } from "@/components/icone";
 
 const MODULOS = [
-  { href: "/", rotulo: "Início", icone: "🏠" },
-  { href: "/estoque", rotulo: "Estoque", icone: "📦" },
-  { href: "/compras", rotulo: "Compras", icone: "🛒", breve: true },
-  { href: "/fichas", rotulo: "Fichas", icone: "📐", breve: true },
-  { href: "/cardapio", rotulo: "Cardápio", icone: "📋" },
-  { href: "/como-funciona", rotulo: "Ajuda", icone: "❓" },
+  { href: "/", rotulo: "Hoje", icone: "inicio" },
+  { href: "/estoque", rotulo: "Estoque", icone: "estoque" },
+  { href: "/compras", rotulo: "Compras", icone: "compras", breve: true },
+  { href: "/fichas", rotulo: "Fichas", icone: "fichas", breve: true },
+  { href: "/cardapio", rotulo: "Cardápio", icone: "cardapio" },
+  { href: "/como-funciona", rotulo: "Ajuda", icone: "ajuda" },
 ];
 
 export function Navegacao({ children }: { children: ReactNode }) {
@@ -38,7 +39,7 @@ export function Navegacao({ children }: { children: ReactNode }) {
                 ativo(m.href) ? "bg-primary text-primary-foreground" : m.breve ? "text-muted cursor-not-allowed" : "hover:bg-background"
               }`}
             >
-              <span>{m.icone}</span>
+              <Icone nome={m.icone} className="h-5 w-5 shrink-0" />
               <span className="flex-1">{m.rotulo}</span>
               {m.breve && <span className="etiqueta bg-border text-muted">em breve</span>}
             </Link>
@@ -58,13 +59,13 @@ export function Navegacao({ children }: { children: ReactNode }) {
               ativo(m.href) ? "text-primary font-semibold" : m.breve ? "text-muted/50" : "text-muted"
             }`}
           >
-            <span className="text-lg leading-none">{m.icone}</span>
+            <Icone nome={m.icone} className="h-6 w-6" />
             {m.rotulo}
           </Link>
         ))}
       </nav>
       <div className="md:hidden flex items-center justify-between gap-2 border-b border-border bg-card px-4 py-2">
-        <p className="font-semibold">☕ Café da Mantiqueira</p>
+        <p className="flex items-center gap-2 font-semibold"><span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-sm text-primary-foreground">☕</span>Café da Mantiqueira</p>
         <div className="min-w-0 max-w-[55%]">{children}</div>
       </div>
     </>

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useAviso } from "@/components/aviso";
+import { Icone } from "@/components/icone";
 import { EditorInsumo } from "@/components/editor-insumo";
 import { LeitorCodigo } from "@/components/leitor-codigo";
 import { SeletorInsumo } from "@/components/seletor-insumo";
@@ -15,6 +16,7 @@ export function FolhaContagem({ id }: { id: string }) {
   const [adicionando, setAdicionando] = useState(false);
   const [criando, setCriando] = useState<{ nome: string; codigo?: string } | null>(null);
   const [lendo, setLendo] = useState(false);
+  const [verSistema, setVerSistema] = useState(false); // contagem cega por padrão
   const { avisar, Aviso } = useAviso();
   const router = useRouter();
   const [contagem, setContagem] = useState<Contagem | null>(null);
@@ -110,17 +112,25 @@ export function FolhaContagem({ id }: { id: string }) {
   }, 0);
 
   return (
-    <div className="max-w-2xl">
-      <header className="mb-4 flex items-center gap-2">
-        <Link href="/estoque/contagem" className="botao-secundario !px-2 !py-1">←</Link>
-        <div className="mr-auto">
-          <h1 className="text-xl font-semibold">{fechada ? "Contagem fechada" : "Contagem em andamento"}</h1>
-          <p className="text-xs text-muted">{dataBR(contagem.iniciada_em, true)}{contagem.observacao ? ` · ${contagem.observacao}` : ""}</p>
+    <div className="max-w-2xl pb-24">
+      <header className="mb-3 flex items-center gap-2">
+        <Link href="/estoque/contagem" className="botao-secundario !px-2" aria-label="Voltar"><Icone nome="voltar" /></Link>
+        <div className="min-w-0 flex-1">
+          <h1 className="text-xl font-semibold">{fechada ? "Contagem fechada" : "Contagem"}</h1>
+          <p className="truncate text-xs text-muted">{dataBR(contagem.iniciada_em, true)}{contagem.observacao ? ` · ${contagem.observacao}` : ""}</p>
         </div>
-        {!fechada && <button className="botao-secundario" onClick={() => setLendo(true)} title="Bipar código de barras">📷</button>}
-        {!fechada && <button className="botao-secundario" onClick={() => setAdicionando(!adicionando)}>+ Item</button>}
-        {!fechada && <button className="botao-perigo" onClick={cancelar}>Cancelar</button>}
       </header>
+      {!fechada && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <button className="botao-secundario" onClick={() => setLendo(true)}><Icone nome="camera" className="h-4 w-4" />Bipar</button>
+          <button className="botao-secundario" onClick={() => setAdicionando(!adicionando)}><Icone nome="mais" className="h-4 w-4" />Item</button>
+          <label className="ml-auto flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" checked={verSistema} onChange={(e) => setVerSistema(e.target.checked)} />mostrar saldo do sistema</label>
+          <button className="botao-perigo !min-h-8 !px-2 text-xs" onClick={cancelar}>Cancelar contagem</button>
+        </div>
+      )}
+      {!fechada && !verSistema && (
+        <p className="mb-3 text-xs text-muted">Conte primeiro, digite depois. O saldo do sistema só aparece depois que você digitar, para a contagem ser honesta.</p>
+      )}
       {adicionando && !fechada && (
         <div className="mb-3 rounded-xl border border-border bg-card p-3">
           <p className="mb-1 text-sm font-medium">Adicionar item à contagem</p>
@@ -154,8 +164,11 @@ export function FolhaContagem({ id }: { id: string }) {
           return (
             <li key={l.insumo_id} className="flex items-center gap-3 px-3 py-2">
               <div className="min-w-0 flex-1">
-                <p className="font-medium">{i.nome}</p>
-                <p className="text-xs text-muted">sistema: {qtd(l.quantidade_sistema, i.unidade)}</p>
+                <p className="font-medium">{i.nome}{i.marca ? <span className="font-normal text-muted"> · {i.marca}</span> : ""}</p>
+                <p className="text-xs text-muted">
+                  {fechada || verSistema || l.quantidade_contada != null ? `sistema: ${qtd(l.quantidade_sistema, i.unidade)}` : `em ${i.unidade}`}
+                  {i.localizacao ? ` · ${i.localizacao}` : ""}
+                </p>
               </div>
               {fechada ? (
                 <p className="text-right text-sm">
@@ -184,15 +197,18 @@ export function FolhaContagem({ id }: { id: string }) {
         })}
       </ul>
 
-      <div className="mt-3 flex items-center justify-between text-sm">
-        <span className="text-muted">Diferença total a preço de custo:</span>
-        <span className={`font-semibold ${totalDif < 0 ? "text-danger" : totalDif > 0 ? "text-success" : ""}`}>{brl(totalDif)}</span>
-      </div>
-
-      {!fechada && (
-        <button className="botao-primario mt-4 w-full !py-3 text-base" onClick={fechar} disabled={fechando}>
-          {fechando ? "Fechando…" : "Fechar contagem e ajustar estoque"}
-        </button>
+      {fechada ? (
+        <div className="mt-3 flex items-center justify-between text-sm">
+          <span className="text-muted">Diferença total a preço de custo:</span>
+          <span className={`font-semibold ${totalDif < 0 ? "text-danger" : totalDif > 0 ? "text-success" : ""}`}>{brl(totalDif)}</span>
+        </div>
+      ) : (
+        <div className="fixed inset-x-0 bottom-14 z-10 border-t border-border bg-card px-4 py-3 md:bottom-0">
+          <div className="mx-auto flex max-w-2xl items-center gap-3 text-sm">
+            <span className="mr-auto"><b>{linhas.filter((l) => l.quantidade_contada != null).length}</b>/{linhas.length} contados · diferença <b className={totalDif < 0 ? "text-danger" : totalDif > 0 ? "text-success" : ""}>{brl(totalDif)}</b></span>
+            <button className="botao-primario" onClick={fechar} disabled={fechando}>{fechando ? "Fechando…" : "Fechar contagem"}</button>
+          </div>
+        </div>
       )}
     </div>
   );

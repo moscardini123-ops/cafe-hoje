@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useAviso } from "@/components/aviso";
+import { Icone } from "@/components/icone";
 import { SeletorInsumo } from "@/components/seletor-insumo";
 import { EditorInsumo } from "@/components/editor-insumo";
 import { brl, numeroBR, qtd, type CodigoBarras, type ItemEstoque } from "@/lib/tipos";
@@ -83,7 +84,7 @@ export function Entrada() {
   return (
     <div className="max-w-lg">
       <header className="mb-4 flex items-center gap-2">
-        <Link href="/estoque" className="botao-secundario !px-2 !py-1">←</Link>
+        <Link href="/estoque" className="botao-secundario !px-2" aria-label="Voltar"><Icone nome="voltar" /></Link>
         <h1 className="text-xl font-semibold">Entrada no estoque</h1>
       </header>
       {Aviso}

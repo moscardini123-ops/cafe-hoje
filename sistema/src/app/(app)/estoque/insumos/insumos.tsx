@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useAviso } from "@/components/aviso";
+import { Icone } from "@/components/icone";
 import { EditorInsumo } from "@/components/editor-insumo";
 import { qtd, UNIDADES, type Fornecedor, type Insumo, type ItemEstoque } from "@/lib/tipos";
 import { useEstoque } from "../use-estoque";
@@ -37,10 +38,10 @@ export function Insumos() {
   return (
     <div className="max-w-4xl">
       <header className="mb-4 flex flex-wrap items-center gap-2">
-        <Link href="/estoque" className="botao-secundario !px-2 !py-1">←</Link>
+        <Link href="/estoque" className="botao-secundario !px-2" aria-label="Voltar"><Icone nome="voltar" /></Link>
         <h1 className="mr-auto text-xl font-semibold">Cadastro de insumos</h1>
         <label className="flex items-center gap-1 text-sm text-muted"><input type="checkbox" checked={mostrarInativos} onChange={(e) => setMostrarInativos(e.target.checked)} /> mostrar inativos</label>
-        <button className="botao-primario" onClick={() => setEditando("novo")}>+ Insumo</button>
+        <button className="botao-primario" onClick={() => setEditando("novo")}><Icone nome="mais" className="h-4 w-4" />Insumo</button>
       </header>
       {Aviso}
 

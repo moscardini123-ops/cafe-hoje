@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { qtd, type CodigoBarras, type ItemEstoque } from "@/lib/tipos";
 import { LeitorCodigo } from "@/components/leitor-codigo";
+import { Icone } from "@/components/icone";
 
 /** Campo de busca que escolhe um insumo pelo nome (ou código de barras). */
 export function SeletorInsumo({
@@ -66,7 +67,7 @@ export function SeletorInsumo({
           if (e.key === "Enter" && lista.length > 0) { e.preventDefault(); aoEscolher(lista[0]); }
         }}
       />
-      <button type="button" className="botao-secundario !px-3" onClick={() => setLendo(true)} title="Ler código de barras com a câmera">📷</button>
+      <button type="button" className="botao-secundario !px-3" onClick={() => setLendo(true)} title="Ler código de barras com a câmera" aria-label="Ler código de barras com a câmera"><Icone nome="camera" /></button>
       </div>
       {naoAchou && (
         <p className="mt-1 flex flex-wrap items-center gap-2 rounded-lg bg-accent/20 px-3 py-2 text-sm">
