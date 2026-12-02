@@ -9,7 +9,7 @@ import { useEstoque } from "../use-estoque";
 type Periodo = 7 | 30 | 90;
 
 export function Movimentos() {
-  const { supabase, itens, carregando } = useEstoque();
+  const { supabase, itens, carregando, localId, localNome } = useEstoque();
   const [periodo, setPeriodo] = useState<Periodo>(7);
   const [motivo, setMotivo] = useState<Motivo | "todos">("todos");
   const [movs, setMovs] = useState<Movimento[]>([]);
@@ -19,7 +19,7 @@ export function Movimentos() {
     let vivo = true;
     const desde = new Date(Date.now() - periodo * 864e5).toISOString();
     Promise.all([
-      supabase.from("movimentos").select("*").gte("criado_em", desde).order("criado_em", { ascending: false }).limit(500),
+      supabase.from("movimentos").select("*").eq("local_id", localId ?? "").gte("criado_em", desde).order("criado_em", { ascending: false }).limit(500),
       supabase.from("perfis").select("id, nome"),
     ]).then(([m, p]) => {
       if (!vivo) return;
@@ -27,7 +27,7 @@ export function Movimentos() {
       setNomes(Object.fromEntries(((p.data ?? []) as { id: string; nome: string }[]).map((x) => [x.id, x.nome])));
     });
     return () => { vivo = false; };
-  }, [supabase, periodo]);
+  }, [supabase, periodo, localId]);
 
   const insumo = (id: string) => itens.find((i) => i.id === id);
 
@@ -55,7 +55,7 @@ export function Movimentos() {
     <div className="max-w-3xl">
       <header className="mb-4 flex flex-wrap items-center gap-2">
         <Link href="/estoque" className="botao-secundario !px-2" aria-label="Voltar"><Icone nome="voltar" /></Link>
-        <h1 className="mr-auto text-xl font-semibold">Histórico e consumo</h1>
+        <div className="mr-auto"><h1 className="text-xl font-semibold">Histórico e consumo</h1>{localNome && <p className="text-xs text-muted">Unidade: {localNome}</p>}</div>
         <div className="flex rounded-lg border border-border bg-card p-0.5 text-sm">
           {([7, 30, 90] as Periodo[]).map((p) => (
             <button key={p} className={`rounded-md px-3 py-1 ${periodo === p ? "bg-primary text-primary-foreground" : ""}`} onClick={() => setPeriodo(p)}>{p} dias</button>

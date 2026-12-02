@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { Icone } from "@/components/icone";
+import { SeletorLocal } from "@/components/seletor-local";
 
 const MODULOS = [
   { href: "/", rotulo: "Hoje", icone: "inicio" },
@@ -29,6 +30,7 @@ export function Navegacao({ children }: { children: ReactNode }) {
             <p className="text-xs text-muted">Sistema da cafeteria</p>
           </div>
         </div>
+        <div className="px-3 pt-3"><SeletorLocal /></div>
         <nav className="flex-1 p-2 space-y-0.5">
           {MODULOS.map((m) => (
             <Link
@@ -66,7 +68,10 @@ export function Navegacao({ children }: { children: ReactNode }) {
       </nav>
       <div className="md:hidden flex items-center justify-between gap-2 border-b border-border bg-card px-4 py-2">
         <p className="flex items-center gap-2 font-semibold"><span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-sm text-primary-foreground">☕</span>Café da Mantiqueira</p>
-        <div className="min-w-0 max-w-[55%]">{children}</div>
+        <div className="flex min-w-0 items-center gap-2">
+          <SeletorLocal compacto />
+          <div className="min-w-0 max-w-[40vw]">{children}</div>
+        </div>
       </div>
     </>
   );

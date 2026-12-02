@@ -11,7 +11,7 @@ import { MOTIVOS, MOTIVOS_SAIDA, numeroBR, qtd, type ItemEstoque, type MotivoSai
 import { useEstoque } from "../use-estoque";
 
 export function Saida() {
-  const { supabase, itens, codigos, carregando, gestor, recarregar } = useEstoque();
+  const { supabase, itens, codigos, carregando, gestor, recarregar, localId, localNome } = useEstoque();
   const [criando, setCriando] = useState<{ nome: string; codigo?: string } | null>(null);
   const { avisar, Aviso } = useAviso();
   const router = useRouter();
@@ -29,7 +29,7 @@ export function Saida() {
     if (isNaN(q) || q <= 0) return avisar("Informe a quantidade.", true);
     if (motivo === "outro" && !obs.trim()) return avisar("Para \"Outro\", escreva o motivo.", true);
     setSalvando(true);
-    const { data, error } = await supabase.rpc("registrar_saida", { p_insumo: insumo.id, p_quantidade: q, p_motivo: motivo, p_observacao: obs });
+    const { data, error } = await supabase.rpc("registrar_saida", { p_insumo: insumo.id, p_quantidade: q, p_motivo: motivo, p_observacao: obs, p_local: localId });
     setSalvando(false);
     if (error) return avisar(error.message, true);
     const faltou = Number(data ?? 0);
@@ -46,7 +46,7 @@ export function Saida() {
     <div className="max-w-lg">
       <header className="mb-4 flex items-center gap-2">
         <Link href="/estoque" className="botao-secundario !px-2" aria-label="Voltar"><Icone nome="voltar" /></Link>
-        <h1 className="text-xl font-semibold">Saída do estoque</h1>
+        <div><h1 className="text-xl font-semibold">Saída do estoque</h1>{localNome && <p className="text-xs text-muted">Unidade: {localNome}</p>}</div>
       </header>
       <p className="mb-3 text-sm text-muted">Tudo que sai sem ser venda precisa de motivo. É aqui que o dinheiro costuma sumir.</p>
       {Aviso}

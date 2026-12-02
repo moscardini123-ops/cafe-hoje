@@ -10,7 +10,7 @@ import { useEstoque } from "./use-estoque";
 type Filtro = "todos" | "alertas" | "semanal";
 
 export function Estoque() {
-  const { itens, carregando, erro, gestor } = useEstoque();
+  const { itens, carregando, erro, gestor, localNome } = useEstoque();
   const [busca, setBusca] = useState("");
   const params = useSearchParams();
   const [filtro, setFiltro] = useState<Filtro>((params.get("filtro") as Filtro) || "todos");
@@ -51,7 +51,7 @@ export function Estoque() {
   return (
     <div className="max-w-5xl">
       <header className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
-        <h1 className="text-xl font-semibold sm:mr-auto">Estoque</h1>
+        <h1 className="text-xl font-semibold sm:mr-auto">Estoque{localNome ? <span className="text-base font-normal text-muted"> · {localNome}</span> : ""}</h1>
         <div className="grid grid-cols-3 gap-2 sm:flex">
           <Link href="/estoque/entrada" className="botao-primario"><Icone nome="entrada" className="h-4 w-4" />Entrada</Link>
           <Link href="/estoque/saida" className="botao-secundario"><Icone nome="saida" className="h-4 w-4" />Saída</Link>

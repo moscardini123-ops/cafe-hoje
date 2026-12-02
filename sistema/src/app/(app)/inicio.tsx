@@ -18,7 +18,7 @@ const MODULOS = [
 const inicioDoDiaSP = () => new Date(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date()) + "T00:00:00-03:00");
 
 export function Inicio() {
-  const { supabase, itens, perfil, carregando } = useEstoque();
+  const { supabase, itens, perfil, carregando, localId, localNome } = useEstoque();
   const [hoje, setHoje] = useState<Movimento[]>([]);
   const [ultimaContagem, setUltimaContagem] = useState<string | null | undefined>(undefined);
   const [temLotes, setTemLotes] = useState<boolean | undefined>(undefined);
@@ -35,9 +35,9 @@ export function Inicio() {
     let vivo = true;
     (async () => {
       const [m, c, l] = await Promise.all([
-        supabase.from("movimentos").select("*").gte("criado_em", inicioDoDiaSP().toISOString()),
-        supabase.from("contagens").select("finalizada_em").not("finalizada_em", "is", null).order("finalizada_em", { ascending: false }).limit(1),
-        supabase.from("lotes").select("id").limit(1),
+        supabase.from("movimentos").select("*").eq("local_id", localId ?? "").gte("criado_em", inicioDoDiaSP().toISOString()),
+        supabase.from("contagens").select("finalizada_em").eq("local_id", localId ?? "").not("finalizada_em", "is", null).order("finalizada_em", { ascending: false }).limit(1),
+        supabase.from("lotes").select("id").eq("local_id", localId ?? "").limit(1),
       ]);
       if (!vivo) return;
       setHoje(((m.data ?? []) as Movimento[]).map((x) => ({ ...x, quantidade: Number(x.quantidade), custo_unitario: Number(x.custo_unitario) })));
@@ -45,7 +45,7 @@ export function Inicio() {
       setTemLotes((l.data?.length ?? 0) > 0);
     })();
     return () => { vivo = false; };
-  }, [supabase, itens]);
+  }, [supabase, itens, localId]);
 
   const ativos = useMemo(() => itens.filter((i) => i.ativo), [itens]);
   const abaixo = ativos.filter((i) => i.abaixo_minimo).length;
@@ -73,6 +73,7 @@ export function Inicio() {
     <div className="max-w-4xl">
       <p className="min-h-5 text-sm text-muted">{dataHoje}</p>
       <h1 className="text-2xl font-semibold">{saudacao}{perfil?.nome ? `, ${perfil.nome.split(" ")[0]}` : ""}</h1>
+      {localNome && <p className="text-sm text-muted">Você está em <b>{localNome}</b>. Troque a unidade no menu.</p>}
 
       {/* ações rápidas */}
       <div className="mt-4 grid grid-cols-3 gap-2">

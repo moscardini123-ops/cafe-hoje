@@ -9,7 +9,7 @@ import { dataBR, type Contagem } from "@/lib/tipos";
 import { useEstoque } from "../use-estoque";
 
 export function Contagens() {
-  const { supabase, itens, carregando } = useEstoque();
+  const { supabase, itens, carregando, localId, localNome } = useEstoque();
   const { avisar, Aviso } = useAviso();
   const router = useRouter();
   const [lista, setLista] = useState<Contagem[]>([]);
@@ -20,18 +20,19 @@ export function Contagens() {
   useEffect(() => {
     let vivo = true;
     (async () => {
-      const { data } = await supabase.from("contagens").select("*").order("iniciada_em", { ascending: false }).limit(30);
+      if (!localId) return;
+      const { data } = await supabase.from("contagens").select("*").eq("local_id", localId).order("iniciada_em", { ascending: false }).limit(30);
       if (vivo) setLista((data ?? []) as Contagem[]);
     })();
     return () => { vivo = false; };
-  }, [supabase]);
+  }, [supabase, localId]);
 
   const semanais = itens.filter((i) => i.ativo && i.contar_semanal);
   const aberta = lista.find((c) => !c.finalizada_em);
 
   async function abrir(ids: string[] | null) {
     setAbrindo(true);
-    const { data, error } = await supabase.rpc("abrir_contagem", { p_insumos: ids, p_observacao: ids ? "contagem escolhida" : "contagem semanal" });
+    const { data, error } = await supabase.rpc("abrir_contagem", { p_insumos: ids, p_observacao: ids ? "contagem escolhida" : "contagem semanal", p_local: localId });
     setAbrindo(false);
     if (error) return avisar(error.message, true);
     router.push(`/estoque/contagem/${data}`);
@@ -43,7 +44,7 @@ export function Contagens() {
     <div className="max-w-2xl">
       <header className="mb-4 flex items-center gap-2">
         <Link href="/estoque" className="botao-secundario !px-2" aria-label="Voltar"><Icone nome="voltar" /></Link>
-        <h1 className="text-xl font-semibold">Contagem de estoque</h1>
+        <div><h1 className="text-xl font-semibold">Contagem de estoque</h1>{localNome && <p className="text-xs text-muted">Unidade: {localNome}</p>}</div>
       </header>
       <p className="mb-3 text-sm text-muted">Conte o que tem na prateleira e compare com o sistema. Toda diferença fica registrada como ajuste.</p>
       <p className="mb-3 rounded-lg bg-accent/20 px-3 py-2 text-sm">Primeira vez usando o sistema? Faça antes o <Link href="/estoque/inventario" className="font-medium underline">inventário inicial</Link>, que registra quantidade, preço e validade de tudo. A contagem serve para as conferências semanais depois disso.</p>

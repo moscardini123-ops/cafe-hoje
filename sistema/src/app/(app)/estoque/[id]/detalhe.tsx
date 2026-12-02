@@ -7,7 +7,7 @@ import { brl, dataBR, diasAte, MOTIVOS, qtd, type Lote, type Movimento } from "@
 import { useEstoque } from "../use-estoque";
 
 export function DetalheInsumo({ id }: { id: string }) {
-  const { supabase, itens, fornecedores, carregando } = useEstoque();
+  const { supabase, itens, fornecedores, carregando, localId, localNome } = useEstoque();
   const [lotes, setLotes] = useState<Lote[]>([]);
   const [movs, setMovs] = useState<Movimento[]>([]);
   const [nomes, setNomes] = useState<Record<string, string>>({});
@@ -17,8 +17,8 @@ export function DetalheInsumo({ id }: { id: string }) {
     let vivo = true;
     (async () => {
       const [l, m, p] = await Promise.all([
-        supabase.from("lotes").select("*").eq("insumo_id", id).gt("quantidade_atual", 0).order("validade", { ascending: true, nullsFirst: false }).order("recebido_em"),
-        supabase.from("movimentos").select("*").eq("insumo_id", id).order("criado_em", { ascending: false }).limit(50),
+        supabase.from("lotes").select("*").eq("insumo_id", id).eq("local_id", localId ?? "").gt("quantidade_atual", 0).order("validade", { ascending: true, nullsFirst: false }).order("recebido_em"),
+        supabase.from("movimentos").select("*").eq("insumo_id", id).eq("local_id", localId ?? "").order("criado_em", { ascending: false }).limit(50),
         supabase.from("perfis").select("id, nome"),
       ]);
       if (!vivo) return;
@@ -27,7 +27,7 @@ export function DetalheInsumo({ id }: { id: string }) {
       setNomes(Object.fromEntries(((p.data ?? []) as { id: string; nome: string }[]).map((x) => [x.id, x.nome])));
     })();
     return () => { vivo = false; };
-  }, [supabase, id, itens]);
+  }, [supabase, id, itens, localId]);
 
   async function abrirFoto(caminho: string) {
     const { data, error } = await supabase.storage.from("notas").createSignedUrl(caminho, 300);
@@ -46,7 +46,7 @@ export function DetalheInsumo({ id }: { id: string }) {
         <Link href="/estoque" className="botao-secundario !px-2" aria-label="Voltar"><Icone nome="voltar" /></Link>
         <div className="mr-auto">
           <h1 className="text-xl font-semibold">{item.nome}</h1>
-          <p className="text-xs text-muted">{item.categoria} · controle em {item.unidade}</p>
+          <p className="text-xs text-muted">{item.categoria} · controle em {item.unidade}{localNome ? ` · ${localNome}` : ""}</p>
         </div>
         <Link href="/estoque/entrada" className="botao-primario"><Icone nome="entrada" className="h-4 w-4" />Entrada</Link>
         <Link href="/estoque/saida" className="botao-secundario"><Icone nome="saida" className="h-4 w-4" />Saída</Link>

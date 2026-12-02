@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { criarClienteNavegador } from "@/lib/supabase/client";
+import { useLocalAtual } from "@/lib/local-atual";
 import type { CodigoBarras, Fornecedor, ItemEstoque, Perfil } from "@/lib/tipos";
 
 /** Carrega a visão do estoque (saldos, alertas, consumo) e os fornecedores, em tempo real. */
 export function useEstoque() {
   const supabase = useMemo(() => criarClienteNavegador(), []);
+  const { localId, setLocalId, pronto: localPronto } = useLocalAtual();
   const [itens, setItens] = useState<ItemEstoque[]>([]);
   const [fornecedores, setFornecedores] = useState<Fornecedor[]>([]);
   const [codigos, setCodigos] = useState<CodigoBarras[]>([]);
@@ -16,8 +18,9 @@ export function useEstoque() {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const recarregar = useCallback(async () => {
+    if (!localId) return;
     const [e, f, cb] = await Promise.all([
-      supabase.from("v_estoque").select("*").order("categoria").order("nome"),
+      supabase.from("v_estoque_local").select("*").eq("local_id", localId).order("categoria").order("nome"),
       supabase.from("fornecedores").select("*").order("nome"),
       supabase.from("codigos_barras").select("*"),
     ]);
@@ -35,9 +38,23 @@ export function useEstoque() {
     );
     setFornecedores((f.data ?? []) as Fornecedor[]);
     setCodigos(((cb.data ?? []) as CodigoBarras[]).map((x) => ({ ...x, embalagem_qtd: x.embalagem_qtd == null ? null : Number(x.embalagem_qtd) })));
-  }, [supabase]);
+  }, [supabase, localId]);
+
+  // Sem unidade escolhida ainda: adota a padrão
+  useEffect(() => {
+    if (!localPronto || localId) return;
+    let vivo = true;
+    (async () => {
+      const { data } = await supabase.from("locais").select("id, padrao, ordem").eq("ativo", true).order("ordem");
+      const lista = (data ?? []) as { id: string; padrao: boolean }[];
+      const padrao = lista.find((l) => l.padrao) ?? lista[0];
+      if (vivo && padrao) setLocalId(padrao.id);
+    })();
+    return () => { vivo = false; };
+  }, [supabase, localPronto, localId, setLocalId]);
 
   useEffect(() => {
+    if (!localId) return;
     let vivo = true;
     (async () => {
       const { data: auth } = await supabase.auth.getUser();
@@ -65,8 +82,9 @@ export function useEstoque() {
       if (timer.current) clearTimeout(timer.current);
       supabase.removeChannel(canal);
     };
-  }, [supabase, recarregar]);
+  }, [supabase, recarregar, localId]);
 
   const gestor = perfil?.papel === "admin" || perfil?.papel === "gerente";
-  return { supabase, itens, fornecedores, codigos, perfil, gestor, carregando, erro, recarregar };
+  const localNome = itens[0]?.local_nome ?? "";
+  return { supabase, itens, fornecedores, codigos, perfil, gestor, carregando: carregando || !localId, erro, recarregar, localId, localNome, setLocalId };
 }

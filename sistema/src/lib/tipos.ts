@@ -132,8 +132,18 @@ export interface CodigoBarras {
   embalagem_unidade: string | null;
 }
 
-/** Linha da view v_estoque: insumo + saldo, custo médio, alertas e consumo. */
+export interface Local {
+  id: string;
+  nome: string;
+  padrao: boolean;
+  ativo: boolean;
+  ordem: number;
+}
+
+/** Linha da view v_estoque_local: insumo + saldo, custo médio, alertas e consumo numa unidade. */
 export interface ItemEstoque extends Insumo {
+  local_id: string;
+  local_nome: string;
   codigos: string[];
   saldo: number;
   custo_medio: number;

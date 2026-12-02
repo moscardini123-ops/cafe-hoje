@@ -10,12 +10,12 @@ import { brl, numeroBR, qtd, type ItemEstoque } from "@/lib/tipos";
 import { useEstoque } from "../use-estoque";
 
 type Linha = { quantidade: string; custo: string; validade: string; gravado?: boolean; erro?: string };
-const CHAVE = "inventario-rascunho";
+const CHAVE_BASE = "inventario-rascunho";
 
 /** Inventário inicial: para cada insumo, quantidade na prateleira, custo e validade.
  *  Cada linha vira um lote (entrada com motivo "ajuste_entrada" e nota "Inventário inicial"). */
 export function Inventario() {
-  const { supabase, itens, codigos, carregando, recarregar, gestor } = useEstoque();
+  const { supabase, itens, codigos, carregando, recarregar, gestor, localId, localNome } = useEstoque();
   const [criando, setCriando] = useState<{ categoria?: string; codigo?: string } | null>(null);
   const [editando, setEditando] = useState<ItemEstoque | null>(null);
   const [lendo, setLendo] = useState(false);
@@ -27,20 +27,22 @@ export function Inventario() {
   const [gravando, setGravando] = useState(false);
   const [categoriaEscolhida, setCategoriaAberta] = useState<string | null>(null);
 
-  // Rascunho sobrevive a recarregar a página no meio da contagem (só neste aparelho).
+  // Rascunho por unidade; sobrevive a recarregar a página no meio da contagem (só neste aparelho).
+  const CHAVE = `${CHAVE_BASE}-${localId ?? ""}`;
   useEffect(() => {
-    // Lê o rascunho depois da hidratação, fora do corpo síncrono do efeito.
+    if (!localId) return;
     const t = setTimeout(() => {
       try {
-        const r = localStorage.getItem(CHAVE);
-        if (r) setLinhas(JSON.parse(r));
-      } catch {}
+        const r = localStorage.getItem(`${CHAVE_BASE}-${localId}`);
+        setLinhas(r ? JSON.parse(r) : {});
+      } catch { setLinhas({}); }
     }, 0);
     return () => clearTimeout(t);
-  }, []);
+  }, [localId]);
   useEffect(() => {
+    if (!localId) return;
     try { localStorage.setItem(CHAVE, JSON.stringify(linhas)); } catch {}
-  }, [linhas]);
+  }, [linhas, CHAVE, localId]);
 
   const ativos = useMemo(() => itens.filter((i) => i.ativo), [itens]);
   const categorias = useMemo(() => [...new Set(ativos.map((i) => i.categoria))], [ativos]);
@@ -81,6 +83,7 @@ export function Inventario() {
         p_nota_foto: null,
         p_observacao: "inventário inicial",
         p_motivo: "ajuste_entrada",
+        p_local: localId,
       });
       setLinhas((x) => ({ ...x, [i.id]: { ...l, gravado: !error, erro: error?.message } }));
       if (!error) ok++;
@@ -119,7 +122,7 @@ export function Inventario() {
       <header className="mb-3 flex flex-wrap items-center gap-2">
         <Link href="/estoque" className="botao-secundario !px-2" aria-label="Voltar"><Icone nome="voltar" /></Link>
         <div className="mr-auto">
-          <h1 className="text-xl font-semibold">Inventário inicial</h1>
+          <h1 className="text-xl font-semibold">Inventário inicial{localNome ? <span className="text-muted"> · {localNome}</span> : ""}</h1>
           <p className="text-xs text-muted">Cada aba é um lugar do café (geladeira, freezer, despensa). Vá de lugar em lugar: digite o que tem, o preço que pagou e, se souber, a validade.</p>
         </div>
         <button className="botao-secundario" onClick={() => setLendo(true)}><Icone nome="camera" className="h-4 w-4" />Bipar</button>

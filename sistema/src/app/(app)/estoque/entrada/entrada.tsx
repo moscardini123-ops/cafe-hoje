@@ -14,7 +14,7 @@ const hojeISO = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_
 const somaDias = (n: number) => { const d = new Date(hojeISO() + "T12:00:00"); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
 export function Entrada() {
-  const { supabase, itens, fornecedores, codigos, carregando, gestor, recarregar } = useEstoque();
+  const { supabase, itens, fornecedores, codigos, carregando, gestor, recarregar, localId, localNome } = useEstoque();
   const [embalagem, setEmbalagem] = useState<number | null>(null);
   const [criando, setCriando] = useState<{ nome: string; codigo?: string } | null>(null);
   const { avisar, Aviso } = useAviso();
@@ -66,6 +66,7 @@ export function Entrada() {
         p_fornecedor: fornecedor || null,
         p_nota: nota,
         p_nota_foto: caminhoFoto,
+        p_local: localId,
       });
       if (error) throw error;
       setUltimos((u) => [`${qtd(q, insumo.unidade)} de ${insumo.nome} por ${brl(c)}${modoCusto === "unitario" ? ` cada` : ""}`, ...u].slice(0, 5));
@@ -85,7 +86,7 @@ export function Entrada() {
     <div className="max-w-lg">
       <header className="mb-4 flex items-center gap-2">
         <Link href="/estoque" className="botao-secundario !px-2" aria-label="Voltar"><Icone nome="voltar" /></Link>
-        <h1 className="text-xl font-semibold">Entrada no estoque</h1>
+        <div><h1 className="text-xl font-semibold">Entrada no estoque</h1>{localNome && <p className="text-xs text-muted">Unidade: {localNome}</p>}</div>
       </header>
       {Aviso}
       <form onSubmit={salvar} className="space-y-4 rounded-2xl border border-border bg-card p-4">
