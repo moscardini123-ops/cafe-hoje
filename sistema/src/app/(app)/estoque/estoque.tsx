@@ -14,6 +14,7 @@ export function Estoque() {
   const [busca, setBusca] = useState("");
   const params = useSearchParams();
   const [filtro, setFiltro] = useState<Filtro>((params.get("filtro") as Filtro) || "todos");
+  const [ordem, setOrdem] = useState<"lugar" | "nome" | "saldo" | "valor" | "vencimento">("lugar");
 
   const ativos = useMemo(() => itens.filter((i) => i.ativo), [itens]);
   const alertas = useMemo(() => ativos.filter((i) => i.abaixo_minimo || i.qtd_vencida > 0 || i.qtd_vencendo_7d > 0), [ativos]);
@@ -29,11 +30,21 @@ export function Estoque() {
     );
   }, [ativos, alertas, busca, filtro]);
 
+  const ordenada = useMemo(() => {
+    const l = [...lista];
+    if (ordem === "nome") l.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    if (ordem === "saldo") l.sort((a, b) => b.saldo - a.saldo);
+    if (ordem === "valor") l.sort((a, b) => b.valor_estoque - a.valor_estoque);
+    if (ordem === "vencimento") l.sort((a, b) => (a.proximo_vencimento ?? "9999").localeCompare(b.proximo_vencimento ?? "9999"));
+    return l;
+  }, [lista, ordem]);
+
   const porCategoria = useMemo(() => {
+    if (ordem !== "lugar") return [["Todos os itens", ordenada]] as [string, ItemEstoque[]][];
     const m = new Map<string, ItemEstoque[]>();
-    for (const i of lista) m.set(i.categoria, [...(m.get(i.categoria) ?? []), i]);
+    for (const i of ordenada) m.set(i.categoria, [...(m.get(i.categoria) ?? []), i]);
     return [...m.entries()];
-  }, [lista]);
+  }, [ordenada, ordem]);
 
   if (carregando) return <p className="text-muted">Carregando estoque…</p>;
 
@@ -67,6 +78,13 @@ export function Estoque() {
             <button key={f} className={`min-h-9 rounded-lg px-3 ${filtro === f ? "bg-primary text-primary-foreground" : ""} ${f === "alertas" && alertas.length && filtro !== f ? "text-danger" : ""}`} onClick={() => setFiltro(f)}>{r}</button>
           ))}
         </div>
+        <select className="campo !w-auto !min-h-9 !py-1 text-sm" value={ordem} onChange={(e) => setOrdem(e.target.value as typeof ordem)} aria-label="Ordem">
+          <option value="lugar">Por lugar</option>
+          <option value="nome">Nome (A–Z)</option>
+          <option value="saldo">Quantidade (maior)</option>
+          <option value="valor">Valor em estoque (maior)</option>
+          <option value="vencimento">Vence primeiro</option>
+        </select>
       </div>
       <div className="mb-4 flex gap-2 overflow-x-auto pb-1 text-sm [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <Atalho href="/estoque/movimentos" icone="historico" rotulo="Histórico" />

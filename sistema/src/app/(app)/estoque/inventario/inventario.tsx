@@ -20,6 +20,8 @@ export function Inventario() {
   const [editando, setEditando] = useState<ItemEstoque | null>(null);
   const [lendo, setLendo] = useState(false);
   const [destaque, setDestaque] = useState<string | null>(null);
+  const [ordem, setOrdem] = useState<"nome" | "pendentes" | "quantidade" | "preco">("nome");
+  const TODOS = "__todos__";
   const { avisar, Aviso } = useAviso();
   const [linhas, setLinhas] = useState<Record<string, Linha>>({});
   const [gravando, setGravando] = useState(false);
@@ -43,6 +45,17 @@ export function Inventario() {
   const ativos = useMemo(() => itens.filter((i) => i.ativo), [itens]);
   const categorias = useMemo(() => [...new Set(ativos.map((i) => i.categoria))], [ativos]);
   const categoriaAberta = categoriaEscolhida ?? categorias[0] ?? null;
+  const ordenar = (lista: ItemEstoque[]) => {
+    const v = (i: ItemEstoque) => numeroBR(linha(i).quantidade);
+    const c = (i: ItemEstoque) => numeroBR(linha(i).custo);
+    return [...lista].sort((a, b) => {
+      if (ordem === "pendentes") { const pa = contados.includes(a) ? 1 : 0, pb = contados.includes(b) ? 1 : 0; if (pa !== pb) return pa - pb; }
+      if (ordem === "quantidade") { const qa = isNaN(v(a)) ? -1 : v(a), qb = isNaN(v(b)) ? -1 : v(b); if (qa !== qb) return qb - qa; }
+      if (ordem === "preco") { const ca = isNaN(c(a)) ? -1 : c(a), cb = isNaN(c(b)) ? -1 : c(b); if (ca !== cb) return cb - ca; }
+      return a.nome.localeCompare(b.nome, "pt-BR");
+    });
+  };
+  const visiveis = ordenar(categoriaAberta === TODOS ? ativos : ativos.filter((i) => i.categoria === categoriaAberta));
 
   const linha = (i: ItemEstoque): Linha => linhas[i.id] ?? { quantidade: "", custo: i.ultimo_custo ? i.ultimo_custo.toFixed(2).replace(".", ",") : "", validade: "" };
   const set = (id: string, campo: keyof Linha, v: string) => setLinhas((l) => ({ ...l, [id]: { ...(l[id] ?? { quantidade: "", custo: "", validade: "" }), [campo]: v, gravado: false, erro: undefined } }));
@@ -94,7 +107,7 @@ export function Inventario() {
     setLendo(false);
     const achado = ativos.find((i) => i.codigos.includes(codigo));
     if (achado) focar(achado.id);
-    else if (gestor) setCriando({ categoria: categoriaAberta ?? undefined, codigo });
+    else if (gestor) setCriando({ categoria: categoriaAberta && categoriaAberta !== TODOS ? categoriaAberta : undefined, codigo });
     else avisar(`Código ${codigo} não cadastrado. Peça a um gestor para criar o insumo.`, true);
   }
 
@@ -110,7 +123,7 @@ export function Inventario() {
           <p className="text-xs text-muted">Cada aba é um lugar do café (geladeira, freezer, despensa). Vá de lugar em lugar: digite o que tem, o preço que pagou e, se souber, a validade.</p>
         </div>
         <button className="botao-secundario" onClick={() => setLendo(true)}><Icone nome="camera" className="h-4 w-4" />Bipar</button>
-        {gestor && <button className="botao-primario" onClick={() => setCriando({ categoria: categoriaAberta ?? undefined })}><Icone nome="mais" className="h-4 w-4" />Novo insumo</button>}
+        {gestor && <button className="botao-primario" onClick={() => setCriando({ categoria: categoriaAberta && categoriaAberta !== TODOS ? categoriaAberta : undefined })}><Icone nome="mais" className="h-4 w-4" />Novo insumo</button>}
       </header>
       {Aviso}
 
@@ -119,7 +132,10 @@ export function Inventario() {
         <p className="mt-1 text-muted">O preço é por {"unidade de controle"} (por kg, por litro, por unidade). Se não lembrar, use o da última nota; dá para corrigir na próxima compra.</p>
       </div>
 
-      <div className="mb-3 flex gap-1 overflow-x-auto">
+      <div className="mb-2 flex gap-1 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <button className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm ${categoriaAberta === TODOS ? "bg-primary text-primary-foreground" : "border border-border bg-card"}`} onClick={() => setCategoriaAberta(TODOS)}>
+          Todos <span className="opacity-70">{contados.length}/{ativos.length}</span>
+        </button>
         {categorias.map((c) => {
           const its = ativos.filter((i) => i.categoria === c);
           const feitos = its.filter((i) => contados.includes(i)).length;
@@ -131,14 +147,24 @@ export function Inventario() {
         })}
       </div>
 
+      <div className="mb-3 flex items-center gap-2 text-sm">
+        <span className="text-muted">Ordem:</span>
+        <select className="campo !w-auto !min-h-9 !py-1" value={ordem} onChange={(e) => setOrdem(e.target.value as typeof ordem)}>
+          <option value="nome">Nome (A–Z)</option>
+          <option value="pendentes">Ainda não contados primeiro</option>
+          <option value="quantidade">Quantidade (maior primeiro)</option>
+          <option value="preco">Preço (maior primeiro)</option>
+        </select>
+      </div>
+
       <ul className="divide-y divide-border rounded-xl border border-border bg-card">
-        {ativos.filter((i) => i.categoria === categoriaAberta).map((i) => {
+        {visiveis.map((i) => {
           const l = linha(i);
           return (
             <li key={i.id} className={`p-3 ${l.gravado ? "bg-success/5" : l.erro ? "bg-danger/5" : destaque === i.id ? "bg-primary/5" : ""}`}>
               <div className="flex items-center justify-between gap-2">
                 <p className="flex min-w-0 items-center gap-1 font-medium">
-                  <span className="truncate">{i.nome}{i.marca ? <span className="text-muted"> · {i.marca}</span> : ""}</span> <span className="text-xs text-muted">({i.unidade})</span>
+                  <span className="truncate">{i.nome}{i.marca ? <span className="text-muted"> · {i.marca}</span> : ""}</span> <span className="text-xs text-muted">({i.unidade}{categoriaAberta === TODOS ? ` · ${i.categoria}` : ""})</span>
                   {gestor && <button type="button" className="rounded-md p-1 text-muted hover:text-primary" onClick={() => setEditando(i)} aria-label={`Editar ${i.nome}`} title="Editar insumo"><Icone nome="cadastro" className="h-4 w-4" /></button>}
                 </p>
                 {l.gravado && <span className="etiqueta bg-success/10 text-success">gravado</span>}
@@ -161,8 +187,8 @@ export function Inventario() {
         })}
       </ul>
       {gestor && (
-        <button className="mt-2 text-sm text-primary hover:underline" onClick={() => setCriando({ categoria: categoriaAberta ?? undefined })}>
-          + Tem algo nesta prateleira que não está na lista? Criar insumo em &ldquo;{categoriaAberta}&rdquo;
+        <button className="mt-2 text-sm text-primary hover:underline" onClick={() => setCriando({ categoria: categoriaAberta && categoriaAberta !== TODOS ? categoriaAberta : undefined })}>
+          + Tem algo que não está na lista? Criar insumo{categoriaAberta && categoriaAberta !== TODOS ? ` em “${categoriaAberta}”` : ""}
         </button>
       )}
 
