@@ -78,7 +78,7 @@ export type Motivo = MotivoEntrada | MotivoSaida;
 export const MOTIVOS: Record<Motivo, { rotulo: string; icone: string }> = {
   compra: { rotulo: "Compra", icone: "🛒" },
   devolucao: { rotulo: "Devolução", icone: "↩️" },
-  ajuste_entrada: { rotulo: "Sobra na contagem", icone: "📋" },
+  ajuste_entrada: { rotulo: "Inventário / sobra na contagem", icone: "📋" },
   producao: { rotulo: "Produção", icone: "👩‍🍳" },
   desperdicio: { rotulo: "Desperdício", icone: "🗑️" },
   consumo_equipe: { rotulo: "Consumo da equipe", icone: "☕" },

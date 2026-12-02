@@ -45,6 +45,7 @@ export function Contagens() {
         <h1 className="text-xl font-semibold">Contagem de estoque</h1>
       </header>
       <p className="mb-3 text-sm text-muted">Conte o que tem na prateleira e compare com o sistema. Toda diferença fica registrada como ajuste.</p>
+      <p className="mb-3 rounded-lg bg-accent/20 px-3 py-2 text-sm">Primeira vez usando o sistema? Faça antes o <Link href="/estoque/inventario" className="font-medium underline">inventário inicial</Link>, que registra quantidade, preço e validade de tudo. A contagem serve para as conferências semanais depois disso.</p>
       {Aviso}
 
       {aberta ? (

@@ -1,0 +1,146 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import { useAviso } from "@/components/aviso";
+import { brl, numeroBR, qtd, type ItemEstoque } from "@/lib/tipos";
+import { useEstoque } from "../use-estoque";
+
+type Linha = { quantidade: string; custo: string; validade: string; gravado?: boolean; erro?: string };
+const CHAVE = "inventario-rascunho";
+
+/** Inventário inicial: para cada insumo, quantidade na prateleira, custo e validade.
+ *  Cada linha vira um lote (entrada com motivo "ajuste_entrada" e nota "Inventário inicial"). */
+export function Inventario() {
+  const { supabase, itens, carregando, recarregar } = useEstoque();
+  const { avisar, Aviso } = useAviso();
+  const [linhas, setLinhas] = useState<Record<string, Linha>>({});
+  const [gravando, setGravando] = useState(false);
+  const [categoriaEscolhida, setCategoriaAberta] = useState<string | null>(null);
+
+  // Rascunho sobrevive a recarregar a página no meio da contagem (só neste aparelho).
+  useEffect(() => {
+    // Lê o rascunho depois da hidratação, fora do corpo síncrono do efeito.
+    const t = setTimeout(() => {
+      try {
+        const r = localStorage.getItem(CHAVE);
+        if (r) setLinhas(JSON.parse(r));
+      } catch {}
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
+  useEffect(() => {
+    try { localStorage.setItem(CHAVE, JSON.stringify(linhas)); } catch {}
+  }, [linhas]);
+
+  const ativos = useMemo(() => itens.filter((i) => i.ativo), [itens]);
+  const categorias = useMemo(() => [...new Set(ativos.map((i) => i.categoria))], [ativos]);
+  const categoriaAberta = categoriaEscolhida ?? categorias[0] ?? null;
+
+  const linha = (i: ItemEstoque): Linha => linhas[i.id] ?? { quantidade: "", custo: i.ultimo_custo ? i.ultimo_custo.toFixed(2).replace(".", ",") : "", validade: "" };
+  const set = (id: string, campo: keyof Linha, v: string) => setLinhas((l) => ({ ...l, [id]: { ...(l[id] ?? { quantidade: "", custo: "", validade: "" }), [campo]: v, gravado: false, erro: undefined } }));
+
+  const pendentes = ativos.filter((i) => { const l = linha(i); const q = numeroBR(l.quantidade); return !l.gravado && !isNaN(q) && q > 0; });
+  const contados = ativos.filter((i) => { const l = linha(i); return l.gravado || (l.quantidade !== "" && !isNaN(numeroBR(l.quantidade))); });
+  const valorPendente = pendentes.reduce((s, i) => { const l = linha(i); return s + (numeroBR(l.quantidade) || 0) * (numeroBR(l.custo) || 0); }, 0);
+
+  async function gravarTudo() {
+    const semCusto = pendentes.filter((i) => !(numeroBR(linha(i).custo) > 0));
+    if (semCusto.length && !confirm(`${semCusto.length} ${semCusto.length === 1 ? "item está" : "itens estão"} sem preço (${semCusto.slice(0, 3).map((i) => i.nome).join(", ")}${semCusto.length > 3 ? "…" : ""}). Sem preço, o valor em estoque e o custo das saídas ficam zerados. Gravar mesmo assim?`)) return;
+    setGravando(true);
+    let ok = 0;
+    for (const i of pendentes) {
+      const l = linha(i);
+      const { error } = await supabase.rpc("registrar_entrada", {
+        p_insumo: i.id,
+        p_quantidade: numeroBR(l.quantidade),
+        p_custo_unitario: Number((numeroBR(l.custo) || 0).toFixed(4)),
+        p_validade: l.validade || null,
+        p_fornecedor: null,
+        p_nota: "Inventário inicial",
+        p_nota_foto: null,
+        p_observacao: "inventário inicial",
+        p_motivo: "ajuste_entrada",
+      });
+      setLinhas((x) => ({ ...x, [i.id]: { ...l, gravado: !error, erro: error?.message } }));
+      if (!error) ok++;
+    }
+    setGravando(false);
+    recarregar();
+    avisar(ok === pendentes.length ? `Inventário gravado: ${ok} ${ok === 1 ? "item" : "itens"}.` : `${ok} de ${pendentes.length} gravados. Veja os itens marcados em vermelho.`, ok !== pendentes.length);
+  }
+
+  function limparRascunho() {
+    if (!confirm("Apagar o que foi digitado e ainda não gravado?")) return;
+    setLinhas({});
+  }
+
+  if (carregando) return <p className="text-muted">Carregando…</p>;
+
+  return (
+    <div className="max-w-3xl pb-28">
+      <header className="mb-3 flex items-center gap-2">
+        <Link href="/estoque" className="botao-secundario !px-2 !py-1">←</Link>
+        <div>
+          <h1 className="text-xl font-semibold">Inventário inicial</h1>
+          <p className="text-xs text-muted">Ande pela prateleira, categoria por categoria. Digite o que tem, o preço que pagou e, se souber, a validade.</p>
+        </div>
+      </header>
+      {Aviso}
+
+      <div className="mb-3 rounded-xl border border-border bg-card p-3 text-sm">
+        <p><b>Como contar:</b> pacote fechado conta inteiro; pacote aberto conta a fração (meio = 0,5). Granel: pese. Item que não tem, deixe em branco ou escreva 0.</p>
+        <p className="mt-1 text-muted">O preço é por {"unidade de controle"} (por kg, por litro, por unidade). Se não lembrar, use o da última nota; dá para corrigir na próxima compra.</p>
+      </div>
+
+      <div className="mb-3 flex gap-1 overflow-x-auto">
+        {categorias.map((c) => {
+          const its = ativos.filter((i) => i.categoria === c);
+          const feitos = its.filter((i) => contados.includes(i)).length;
+          return (
+            <button key={c} className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm ${categoriaAberta === c ? "bg-primary text-primary-foreground" : "border border-border bg-card"}`} onClick={() => setCategoriaAberta(c)}>
+              {c} <span className="opacity-70">{feitos}/{its.length}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <ul className="divide-y divide-border rounded-xl border border-border bg-card">
+        {ativos.filter((i) => i.categoria === categoriaAberta).map((i) => {
+          const l = linha(i);
+          return (
+            <li key={i.id} className={`p-3 ${l.gravado ? "bg-success/5" : l.erro ? "bg-danger/5" : ""}`}>
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-medium">{i.nome} <span className="text-xs text-muted">({i.unidade})</span></p>
+                {l.gravado && <span className="etiqueta bg-success/10 text-success">gravado</span>}
+                {i.saldo > 0 && !l.gravado && <span className="etiqueta bg-accent/30">já tem {qtd(i.saldo, i.unidade)} no sistema</span>}
+              </div>
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                <label className="text-xs text-muted">Quantidade
+                  <input id={`q-${i.id}`} className="campo mt-0.5 text-base" inputMode="decimal" placeholder="0" value={l.quantidade} disabled={l.gravado} onChange={(e) => set(i.id, "quantidade", e.target.value)} />
+                </label>
+                <label className="text-xs text-muted">Preço por {i.unidade}
+                  <input id={`c-${i.id}`} className="campo mt-0.5 text-base" inputMode="decimal" placeholder="R$" value={l.custo} disabled={l.gravado} onChange={(e) => set(i.id, "custo", e.target.value)} />
+                </label>
+                <label className="text-xs text-muted">Validade
+                  <input id={`v-${i.id}`} className="campo mt-0.5 text-base" type="date" value={l.validade} disabled={l.gravado} onChange={(e) => set(i.id, "validade", e.target.value)} />
+                </label>
+              </div>
+              {l.erro && <p className="mt-1 text-xs text-danger">{l.erro}</p>}
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="fixed inset-x-0 bottom-14 md:bottom-0 z-10 border-t border-border bg-card px-4 py-3">
+        <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-2 text-sm">
+          <span className="mr-auto">
+            <b>{pendentes.length}</b> {pendentes.length === 1 ? "item" : "itens"} a gravar · {brl(valorPendente)} · {contados.length}/{ativos.length} contados
+          </span>
+          <button className="botao-secundario !py-1.5 text-xs" onClick={limparRascunho} disabled={gravando}>limpar</button>
+          <button className="botao-primario" onClick={gravarTudo} disabled={gravando || pendentes.length === 0}>{gravando ? "Gravando…" : "Gravar inventário"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
