@@ -62,6 +62,7 @@ export function Estoque() {
         <div className="ml-auto flex gap-3 text-sm">
           <Link href="/estoque/movimentos" className="text-primary hover:underline">Histórico</Link>
           <Link href="/estoque/inventario" className="text-primary hover:underline">Inventário inicial</Link>
+          <Link href="/como-funciona" className="text-primary hover:underline">Como funciona</Link>
           {gestor && <Link href="/estoque/insumos" className="text-primary hover:underline">Cadastro de insumos</Link>}
         </div>
       </div>

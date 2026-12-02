@@ -15,7 +15,7 @@ export default function Inicio() {
   return (
     <div className="max-w-4xl">
       <h1 className="text-2xl font-semibold">Bem-vindo</h1>
-      <p className="text-muted">Gerencial do café, construído módulo por módulo. Regra da casa: todo movimento tem registro, o custo entra junto com o produto, e o que sai sem venda tem motivo.</p>
+      <p className="text-muted">Gerencial do café, construído módulo por módulo. Regra da casa: todo movimento tem registro, o custo entra junto com o produto, e o que sai sem venda tem motivo. <Link href="/como-funciona" className="font-medium text-primary underline">Veja como funciona</Link>.</p>
       <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {CARTOES.map((c) =>
           c.pronto ? (

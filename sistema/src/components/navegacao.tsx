@@ -10,6 +10,7 @@ const MODULOS = [
   { href: "/compras", rotulo: "Compras", icone: "🛒", breve: true },
   { href: "/fichas", rotulo: "Fichas", icone: "📐", breve: true },
   { href: "/cardapio", rotulo: "Cardápio", icone: "📋" },
+  { href: "/como-funciona", rotulo: "Ajuda", icone: "❓" },
 ];
 
 export function Navegacao({ children }: { children: ReactNode }) {
