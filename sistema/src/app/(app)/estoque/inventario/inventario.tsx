@@ -107,7 +107,7 @@ export function Inventario() {
         <Link href="/estoque" className="botao-secundario !px-2" aria-label="Voltar"><Icone nome="voltar" /></Link>
         <div className="mr-auto">
           <h1 className="text-xl font-semibold">Inventário inicial</h1>
-          <p className="text-xs text-muted">Ande pela prateleira, categoria por categoria. Digite o que tem, o preço que pagou e, se souber, a validade.</p>
+          <p className="text-xs text-muted">Cada aba é um lugar do café (geladeira, freezer, despensa). Vá de lugar em lugar: digite o que tem, o preço que pagou e, se souber, a validade.</p>
         </div>
         <button className="botao-secundario" onClick={() => setLendo(true)}><Icone nome="camera" className="h-4 w-4" />Bipar</button>
         {gestor && <button className="botao-primario" onClick={() => setCriando({ categoria: categoriaAberta ?? undefined })}><Icone nome="mais" className="h-4 w-4" />Novo insumo</button>}

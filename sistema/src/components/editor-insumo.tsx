@@ -111,9 +111,10 @@ export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExi
             <input id="ins-nome" className="campo" value={f.nome} onChange={(e) => set("nome", e.target.value)} autoFocus={!insumo} /></label>
           <label className="space-y-1"><span className="text-sm font-medium">Marca <span className="text-muted">(principal)</span></span>
             <input id="ins-marca" className="campo" placeholder="ex.: Campo Belo" value={f.marca} onChange={(e) => set("marca", e.target.value)} /></label>
-          <label className="space-y-1"><span className="text-sm font-medium">Prateleira / grupo</span>
-            <input id="ins-categoria" className="campo" list="categorias-insumo" value={f.categoria} onChange={(e) => set("categoria", e.target.value)} />
-            <datalist id="categorias-insumo">{categorias.map((c) => <option key={c} value={c} />)}</datalist></label>
+          <label className="space-y-1"><span className="text-sm font-medium">Onde fica</span>
+            <input id="ins-categoria" className="campo" list="categorias-insumo" placeholder="Geladeira, Freezer, Despensa…" value={f.categoria} onChange={(e) => set("categoria", e.target.value)} />
+            <datalist id="categorias-insumo">{categorias.map((c) => <option key={c} value={c} />)}</datalist>
+            <span className="block text-xs text-muted">Vira a aba do inventário e o bloco da tela de Estoque. Use os lugares que já existem; só crie outro se for um lugar novo de verdade.</span></label>
           <label className="space-y-1"><span className="text-sm font-medium">Como você conta esse item?</span>
             <select id="ins-unidade" className="campo" value={f.unidade} onChange={(e) => set("unidade", e.target.value)}>
               {(Object.keys(UNIDADES) as Unidade[]).map((u) => <option key={u} value={u}>{UNIDADES[u]}</option>)}
