@@ -1,0 +1,153 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
+import { useAviso } from "@/components/aviso";
+import { SeletorInsumo } from "@/components/seletor-insumo";
+import { brl, numeroBR, qtd, type ItemEstoque } from "@/lib/tipos";
+import { useEstoque } from "../use-estoque";
+
+const hojeISO = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+const somaDias = (n: number) => { const d = new Date(hojeISO() + "T12:00:00"); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+
+export function Entrada() {
+  const { supabase, itens, fornecedores, carregando } = useEstoque();
+  const { avisar, Aviso } = useAviso();
+  const router = useRouter();
+  const [insumo, setInsumo] = useState<ItemEstoque | null>(null);
+  const [quantidade, setQuantidade] = useState("");
+  const [modoCusto, setModoCusto] = useState<"total" | "unitario">("total");
+  const [custo, setCusto] = useState("");
+  const [validade, setValidade] = useState("");
+  const [fornecedor, setFornecedor] = useState("");
+  const [nota, setNota] = useState("");
+  const [foto, setFoto] = useState<File | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  const [ultimos, setUltimos] = useState<string[]>([]);
+
+  const q = numeroBR(quantidade);
+  const c = numeroBR(custo);
+  const custoUnitario = !isNaN(q) && q > 0 && !isNaN(c) ? (modoCusto === "total" ? c / q : c) : NaN;
+
+  function escolher(i: ItemEstoque | null) {
+    setInsumo(i);
+    if (i) {
+      if (i.validade_padrao_dias) setValidade(somaDias(i.validade_padrao_dias));
+      if (i.ultimo_custo && !custo) { setModoCusto("unitario"); setCusto(i.ultimo_custo.toFixed(2).replace(".", ",")); }
+    }
+  }
+
+  async function salvar(e: FormEvent) {
+    e.preventDefault();
+    if (!insumo) return avisar("Escolha o insumo.", true);
+    if (isNaN(q) || q <= 0) return avisar("Informe a quantidade.", true);
+    if (isNaN(custoUnitario)) return avisar("Informe o custo (pode ser o total da nota ou por unidade).", true);
+    setSalvando(true);
+    try {
+      let caminhoFoto: string | null = null;
+      if (foto) {
+        const ext = (foto.name.split(".").pop() || "jpg").toLowerCase();
+        caminhoFoto = `${hojeISO()}/${crypto.randomUUID()}.${ext}`;
+        const up = await supabase.storage.from("notas").upload(caminhoFoto, foto, { contentType: foto.type || undefined });
+        if (up.error) throw new Error("Não consegui enviar a foto: " + up.error.message);
+      }
+      const { error } = await supabase.rpc("registrar_entrada", {
+        p_insumo: insumo.id,
+        p_quantidade: q,
+        p_custo_unitario: Number(custoUnitario.toFixed(4)),
+        p_validade: validade || null,
+        p_fornecedor: fornecedor || null,
+        p_nota: nota,
+        p_nota_foto: caminhoFoto,
+      });
+      if (error) throw error;
+      setUltimos((u) => [`${qtd(q, insumo.unidade)} de ${insumo.nome} por ${brl(c)}${modoCusto === "unitario" ? ` cada` : ""}`, ...u].slice(0, 5));
+      avisar(`Entrada registrada: ${qtd(q, insumo.unidade)} de ${insumo.nome}.`);
+      // Mantém fornecedor e nota (mesma compra), limpa o resto para o próximo item
+      setInsumo(null); setQuantidade(""); setCusto(""); setValidade(""); setFoto(null); setModoCusto("total");
+    } catch (err) {
+      avisar(err instanceof Error ? err.message : String(err), true);
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  if (carregando) return <p className="text-muted">Carregando…</p>;
+
+  return (
+    <div className="max-w-lg">
+      <header className="mb-4 flex items-center gap-2">
+        <Link href="/estoque" className="botao-secundario !px-2 !py-1">←</Link>
+        <h1 className="text-xl font-semibold">Entrada no estoque</h1>
+      </header>
+      {Aviso}
+      <form onSubmit={salvar} className="space-y-4 rounded-2xl border border-border bg-card p-4">
+        <label className="block space-y-1">
+          <span className="text-sm font-medium">Insumo</span>
+          <SeletorInsumo itens={itens} valor={insumo} aoEscolher={escolher} autoFocus />
+        </label>
+
+        <div className="grid grid-cols-2 gap-3">
+          <label className="space-y-1">
+            <span className="text-sm font-medium">Quantidade {insumo && <span className="text-muted">({insumo.unidade})</span>}</span>
+            <input className="campo text-lg" inputMode="decimal" placeholder="0" value={quantidade} onChange={(e) => setQuantidade(e.target.value)} />
+          </label>
+          <label className="space-y-1">
+            <span className="flex items-center justify-between text-sm font-medium">
+              Custo
+              <button type="button" className="text-xs text-primary hover:underline" onClick={() => setModoCusto(modoCusto === "total" ? "unitario" : "total")}>
+                {modoCusto === "total" ? "total da nota" : `por ${insumo?.unidade ?? "unidade"}`} ⇄
+              </button>
+            </span>
+            <input className="campo text-lg" inputMode="decimal" placeholder="R$ 0,00" value={custo} onChange={(e) => setCusto(e.target.value)} />
+          </label>
+        </div>
+        {!isNaN(custoUnitario) && insumo && (
+          <p className="text-sm text-muted">
+            = {brl(custoUnitario)} por {insumo.unidade}
+            {insumo.ultimo_custo ? ` (última compra: ${brl(insumo.ultimo_custo)})` : ""}
+            {insumo.ultimo_custo && custoUnitario > insumo.ultimo_custo * 1.1 && <span className="ml-1 text-danger">· subiu mais de 10%</span>}
+          </p>
+        )}
+
+        <div className="grid grid-cols-2 gap-3">
+          <label className="space-y-1">
+            <span className="text-sm font-medium">Validade <span className="text-muted">(se tiver)</span></span>
+            <input className="campo" type="date" value={validade} onChange={(e) => setValidade(e.target.value)} />
+          </label>
+          <label className="space-y-1">
+            <span className="text-sm font-medium">Fornecedor</span>
+            <select className="campo" value={fornecedor} onChange={(e) => setFornecedor(e.target.value)}>
+              <option value="">—</option>
+              {fornecedores.filter((f) => f.ativo).map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+            </select>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <label className="space-y-1">
+            <span className="text-sm font-medium">Nota / observação</span>
+            <input className="campo" placeholder="nº da nota, cupom…" value={nota} onChange={(e) => setNota(e.target.value)} />
+          </label>
+          <label className="space-y-1">
+            <span className="text-sm font-medium">Foto da nota</span>
+            <input className="campo !py-1.5 text-sm" type="file" accept="image/*,application/pdf" capture="environment" onChange={(e) => setFoto(e.target.files?.[0] ?? null)} />
+          </label>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button className="botao-primario flex-1 !py-3 text-base" disabled={salvando}>{salvando ? "Registrando…" : "Registrar entrada"}</button>
+          <button type="button" className="botao-secundario" onClick={() => router.push("/estoque")}>Concluir</button>
+        </div>
+      </form>
+
+      {ultimos.length > 0 && (
+        <div className="mt-4 rounded-xl border border-border bg-card p-3 text-sm">
+          <p className="mb-1 font-medium">Registrado agora</p>
+          <ul className="list-disc pl-5 text-muted">{ultimos.map((u, i) => <li key={i}>{u}</li>)}</ul>
+        </div>
+      )}
+    </div>
+  );
+}

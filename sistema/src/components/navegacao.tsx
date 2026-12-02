@@ -6,10 +6,10 @@ import type { ReactNode } from "react";
 
 const MODULOS = [
   { href: "/", rotulo: "Início", icone: "🏠" },
+  { href: "/estoque", rotulo: "Estoque", icone: "📦" },
+  { href: "/compras", rotulo: "Compras", icone: "🛒", breve: true },
+  { href: "/fichas", rotulo: "Fichas", icone: "📐", breve: true },
   { href: "/cardapio", rotulo: "Cardápio", icone: "📋" },
-  { href: "/mesas", rotulo: "Mesas", icone: "🪑", breve: true },
-  { href: "/cozinha", rotulo: "Cozinha", icone: "🍳", breve: true },
-  { href: "/caixa", rotulo: "Caixa", icone: "💵", breve: true },
 ];
 
 export function Navegacao({ children }: { children: ReactNode }) {

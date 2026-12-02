@@ -1,0 +1,94 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
+import { useAviso } from "@/components/aviso";
+import { SeletorInsumo } from "@/components/seletor-insumo";
+import { MOTIVOS, MOTIVOS_SAIDA, numeroBR, qtd, type ItemEstoque, type MotivoSaida } from "@/lib/tipos";
+import { useEstoque } from "../use-estoque";
+
+export function Saida() {
+  const { supabase, itens, carregando } = useEstoque();
+  const { avisar, Aviso } = useAviso();
+  const router = useRouter();
+  const [insumo, setInsumo] = useState<ItemEstoque | null>(null);
+  const [quantidade, setQuantidade] = useState("");
+  const [motivo, setMotivo] = useState<MotivoSaida>("producao");
+  const [obs, setObs] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const [ultimos, setUltimos] = useState<string[]>([]);
+
+  async function salvar(e: FormEvent) {
+    e.preventDefault();
+    const q = numeroBR(quantidade);
+    if (!insumo) return avisar("Escolha o insumo.", true);
+    if (isNaN(q) || q <= 0) return avisar("Informe a quantidade.", true);
+    if (motivo === "outro" && !obs.trim()) return avisar("Para \"Outro\", escreva o motivo.", true);
+    setSalvando(true);
+    const { data, error } = await supabase.rpc("registrar_saida", { p_insumo: insumo.id, p_quantidade: q, p_motivo: motivo, p_observacao: obs });
+    setSalvando(false);
+    if (error) return avisar(error.message, true);
+    const faltou = Number(data ?? 0);
+    const texto = `${MOTIVOS[motivo].icone} ${qtd(q, insumo.unidade)} de ${insumo.nome} (${MOTIVOS[motivo].rotulo.toLowerCase()})`;
+    setUltimos((u) => [texto, ...u].slice(0, 5));
+    if (faltou > 0) avisar(`Registrado, mas o sistema só tinha ${qtd(q - faltou, insumo.unidade)}. Faltaram ${qtd(faltou, insumo.unidade)}: vale conferir o estoque desse item.`, true);
+    else avisar("Saída registrada.");
+    setInsumo(null); setQuantidade(""); setObs("");
+  }
+
+  if (carregando) return <p className="text-muted">Carregando…</p>;
+
+  return (
+    <div className="max-w-lg">
+      <header className="mb-4 flex items-center gap-2">
+        <Link href="/estoque" className="botao-secundario !px-2 !py-1">←</Link>
+        <h1 className="text-xl font-semibold">Saída do estoque</h1>
+      </header>
+      <p className="mb-3 text-sm text-muted">Tudo que sai sem ser venda precisa de motivo. É aqui que o dinheiro costuma sumir.</p>
+      {Aviso}
+      <form onSubmit={salvar} className="space-y-4 rounded-2xl border border-border bg-card p-4">
+        <div className="grid grid-cols-3 gap-2">
+          {MOTIVOS_SAIDA.map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setMotivo(m)}
+              className={`rounded-xl border px-2 py-3 text-center text-sm ${motivo === m ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card hover:bg-background"}`}
+            >
+              <span className="block text-xl">{MOTIVOS[m].icone}</span>
+              {MOTIVOS[m].rotulo}
+            </button>
+          ))}
+        </div>
+
+        <label className="block space-y-1">
+          <span className="text-sm font-medium">Insumo</span>
+          <SeletorInsumo itens={itens} valor={insumo} aoEscolher={setInsumo} />
+        </label>
+
+        <label className="block space-y-1">
+          <span className="text-sm font-medium">Quantidade {insumo && <span className="text-muted">({insumo.unidade})</span>}</span>
+          <input className="campo text-lg" inputMode="decimal" placeholder="0" value={quantidade} onChange={(e) => setQuantidade(e.target.value)} />
+        </label>
+
+        <label className="block space-y-1">
+          <span className="text-sm font-medium">Observação {motivo !== "outro" && <span className="text-muted">(opcional)</span>}</span>
+          <input className="campo" placeholder={motivo === "desperdicio" ? "ex.: venceu, caiu, errou o pedido" : ""} value={obs} onChange={(e) => setObs(e.target.value)} />
+        </label>
+
+        <div className="flex items-center gap-2">
+          <button className="botao-primario flex-1 !py-3 text-base" disabled={salvando}>{salvando ? "Registrando…" : "Registrar saída"}</button>
+          <button type="button" className="botao-secundario" onClick={() => router.push("/estoque")}>Concluir</button>
+        </div>
+      </form>
+
+      {ultimos.length > 0 && (
+        <div className="mt-4 rounded-xl border border-border bg-card p-3 text-sm">
+          <p className="mb-1 font-medium">Registrado agora</p>
+          <ul className="space-y-0.5 text-muted">{ultimos.map((u, i) => <li key={i}>{u}</li>)}</ul>
+        </div>
+      )}
+    </div>
+  );
+}
