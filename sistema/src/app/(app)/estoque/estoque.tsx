@@ -52,9 +52,10 @@ export function Estoque() {
     <div className="max-w-5xl">
       <header className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
         <h1 className="text-xl font-semibold sm:mr-auto">Estoque{localNome ? <span className="text-base font-normal text-muted"> · {localNome}</span> : ""}</h1>
-        <div className="grid grid-cols-3 gap-2 sm:flex">
+        <div className="grid grid-cols-2 gap-2 sm:flex">
           <Link href="/estoque/entrada" className="botao-primario"><Icone nome="entrada" className="h-4 w-4" />Entrada</Link>
           <Link href="/estoque/saida" className="botao-secundario"><Icone nome="saida" className="h-4 w-4" />Saída</Link>
+          <Link href="/estoque/transferir" className="botao-secundario"><Icone nome="transferir" className="h-4 w-4" />Transferir</Link>
           <Link href="/estoque/contagem" className="botao-secundario"><Icone nome="contagem" className="h-4 w-4" />Contagem</Link>
         </div>
       </header>

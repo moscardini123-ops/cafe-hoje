@@ -51,7 +51,7 @@ export function Inicio() {
   const abaixo = ativos.filter((i) => i.abaixo_minimo).length;
   const vencendo = ativos.filter((i) => i.qtd_vencida > 0 || i.qtd_vencendo_7d > 0).length;
   const entradasHoje = hoje.filter((m) => m.tipo === "entrada").length;
-  const saidasHoje = hoje.filter((m) => m.tipo === "saida" && m.motivo !== "ajuste_saida");
+  const saidasHoje = hoje.filter((m) => m.tipo === "saida" && m.motivo !== "ajuste_saida" && m.motivo !== "transferencia_saida");
   const desperdicioHoje = saidasHoje.filter((m) => m.motivo === "desperdicio").reduce((s, m) => s + m.quantidade * m.custo_unitario, 0);
   const diasDesdeContagem = ultimaContagem && agora ? Math.floor((agora.getTime() - new Date(ultimaContagem).getTime()) / 864e5) : null;
   const horaSP = agora ? Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hour12: false }).format(agora)) % 24 : 12;

@@ -72,8 +72,8 @@ export const UNIDADES: Record<Unidade, string> = {
   kg: "quilo (kg)", g: "grama (g)", l: "litro (l)", ml: "mililitro (ml)", un: "unidade", pct: "pacote", cx: "caixa",
 };
 
-export type MotivoEntrada = "compra" | "devolucao" | "ajuste_entrada";
-export type MotivoSaida = "producao" | "desperdicio" | "consumo_equipe" | "cortesia" | "degustacao" | "ajuste_saida" | "outro";
+export type MotivoEntrada = "compra" | "devolucao" | "ajuste_entrada" | "transferencia_entrada";
+export type MotivoSaida = "producao" | "desperdicio" | "consumo_equipe" | "cortesia" | "degustacao" | "ajuste_saida" | "transferencia_saida" | "outro";
 export type Motivo = MotivoEntrada | MotivoSaida;
 
 export const MOTIVOS: Record<Motivo, { rotulo: string; icone: string }> = {
@@ -86,6 +86,8 @@ export const MOTIVOS: Record<Motivo, { rotulo: string; icone: string }> = {
   cortesia: { rotulo: "Cortesia", icone: "cortesia" },
   degustacao: { rotulo: "Degustação", icone: "degustacao" },
   ajuste_saida: { rotulo: "Falta na contagem", icone: "ajuste_saida" },
+  transferencia_entrada: { rotulo: "Recebido de outra unidade", icone: "transferir" },
+  transferencia_saida: { rotulo: "Enviado para outra unidade", icone: "transferir" },
   outro: { rotulo: "Outro", icone: "outro" },
 };
 export const MOTIVOS_SAIDA: MotivoSaida[] = ["producao", "desperdicio", "consumo_equipe", "cortesia", "degustacao", "outro"];

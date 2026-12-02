@@ -43,7 +43,7 @@ export function Movimentos() {
 
   const porInsumo = useMemo(() => {
     const r = new Map<string, number>();
-    for (const m of movs) if (m.tipo === "saida" && m.motivo !== "ajuste_saida") r.set(m.insumo_id, (r.get(m.insumo_id) ?? 0) + m.quantidade * m.custo_unitario);
+    for (const m of movs) if (m.tipo === "saida" && m.motivo !== "ajuste_saida" && m.motivo !== "transferencia_saida") r.set(m.insumo_id, (r.get(m.insumo_id) ?? 0) + m.quantidade * m.custo_unitario);
     return [...r.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
   }, [movs]);
 
