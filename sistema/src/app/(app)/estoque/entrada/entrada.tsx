@@ -5,14 +5,17 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useAviso } from "@/components/aviso";
 import { SeletorInsumo } from "@/components/seletor-insumo";
-import { brl, numeroBR, qtd, type ItemEstoque } from "@/lib/tipos";
+import { EditorInsumo } from "@/components/editor-insumo";
+import { brl, numeroBR, qtd, type CodigoBarras, type ItemEstoque } from "@/lib/tipos";
 import { useEstoque } from "../use-estoque";
 
 const hojeISO = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
 const somaDias = (n: number) => { const d = new Date(hojeISO() + "T12:00:00"); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
 export function Entrada() {
-  const { supabase, itens, fornecedores, carregando } = useEstoque();
+  const { supabase, itens, fornecedores, codigos, carregando, gestor, recarregar } = useEstoque();
+  const [embalagem, setEmbalagem] = useState<number | null>(null);
+  const [criando, setCriando] = useState<{ nome: string; codigo?: string } | null>(null);
   const { avisar, Aviso } = useAviso();
   const router = useRouter();
   const [insumo, setInsumo] = useState<ItemEstoque | null>(null);
@@ -30,8 +33,10 @@ export function Entrada() {
   const c = numeroBR(custo);
   const custoUnitario = !isNaN(q) && q > 0 && !isNaN(c) ? (modoCusto === "total" ? c / q : c) : NaN;
 
-  function escolher(i: ItemEstoque | null) {
+  function escolher(i: ItemEstoque | null, cod?: CodigoBarras) {
     setInsumo(i);
+    setEmbalagem(cod?.embalagem_qtd ?? null);
+    if (i && cod?.embalagem_qtd) setQuantidade(String(cod.embalagem_qtd).replace(".", ","));
     if (i) {
       if (i.validade_padrao_dias) setValidade(somaDias(i.validade_padrao_dias));
       if (i.ultimo_custo && !custo) { setModoCusto("unitario"); setCusto(i.ultimo_custo.toFixed(2).replace(".", ",")); }
@@ -65,7 +70,7 @@ export function Entrada() {
       setUltimos((u) => [`${qtd(q, insumo.unidade)} de ${insumo.nome} por ${brl(c)}${modoCusto === "unitario" ? ` cada` : ""}`, ...u].slice(0, 5));
       avisar(`Entrada registrada: ${qtd(q, insumo.unidade)} de ${insumo.nome}.`);
       // Mantém fornecedor e nota (mesma compra), limpa o resto para o próximo item
-      setInsumo(null); setQuantidade(""); setCusto(""); setValidade(""); setFoto(null); setModoCusto("total");
+      setInsumo(null); setEmbalagem(null); setQuantidade(""); setCusto(""); setValidade(""); setFoto(null); setModoCusto("total");
     } catch (err) {
       avisar(err instanceof Error ? err.message : String(err), true);
     } finally {
@@ -85,13 +90,21 @@ export function Entrada() {
       <form onSubmit={salvar} className="space-y-4 rounded-2xl border border-border bg-card p-4">
         <label className="block space-y-1">
           <span className="text-sm font-medium">Insumo</span>
-          <SeletorInsumo itens={itens} valor={insumo} aoEscolher={escolher} autoFocus />
+          <SeletorInsumo itens={itens} codigos={codigos} valor={insumo} aoEscolher={escolher} autoFocus aoCriar={gestor ? (nome, codigo) => setCriando({ nome, codigo }) : undefined} />
         </label>
 
         <div className="grid grid-cols-2 gap-3">
           <label className="space-y-1">
             <span className="text-sm font-medium">Quantidade {insumo && <span className="text-muted">({insumo.unidade})</span>}</span>
             <input className="campo text-lg" inputMode="decimal" placeholder="0" value={quantidade} onChange={(e) => setQuantidade(e.target.value)} />
+            {embalagem && insumo && (
+              <span className="flex flex-wrap gap-1 text-xs">
+                <span className="text-muted">pacote de {qtd(embalagem, insumo.unidade)}:</span>
+                {[1, 2, 3, 6, 12].map((n) => (
+                  <button key={n} type="button" className="rounded-md border border-border px-1.5 py-0.5 hover:bg-background" onClick={() => setQuantidade(String(embalagem * n).replace(".", ","))}>{n}×</button>
+                ))}
+              </span>
+            )}
           </label>
           <label className="space-y-1">
             <span className="flex items-center justify-between text-sm font-medium">
@@ -147,6 +160,19 @@ export function Entrada() {
           <p className="mb-1 font-medium">Registrado agora</p>
           <ul className="list-disc pl-5 text-muted">{ultimos.map((u, i) => <li key={i}>{u}</li>)}</ul>
         </div>
+      )}
+
+      {criando !== null && (
+        <EditorInsumo
+          insumo={null}
+          nomeInicial={criando.nome}
+          codigoInicial={criando.codigo}
+          categorias={[...new Set(itens.map((i) => i.categoria))].sort()}
+          localizacoes={[...new Set(itens.map((i) => i.localizacao).filter(Boolean))].sort()}
+          aoFechar={() => setCriando(null)}
+          aoSalvo={async (id) => { setCriando(null); await recarregar(); const { data } = await supabase.from("v_estoque").select("*").eq("id", id).single(); if (data) escolher({ ...(data as ItemEstoque), saldo: 0, custo_medio: 0 } as ItemEstoque); }}
+          avisar={avisar}
+        />
       )}
     </div>
   );

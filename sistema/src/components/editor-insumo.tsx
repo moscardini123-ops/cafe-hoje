@@ -1,0 +1,161 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { criarClienteNavegador } from "@/lib/supabase/client";
+import { LeitorCodigo } from "@/components/leitor-codigo";
+import { numeroBR, TIPOS_INSUMO, UNIDADES, type CodigoBarras, type Insumo, type TipoInsumo, type Unidade } from "@/lib/tipos";
+
+type Dados = Omit<Insumo, "id" | "ativo" | "ultimo_custo">;
+
+type Cod = { codigo: string; marca: string; embalagem: string };
+
+interface Props {
+  insumo: Insumo | null;              // null = novo
+  categorias: string[];               // sugestões
+  localizacoes?: string[];
+  codigosExistentes?: CodigoBarras[]; // códigos já cadastrados deste insumo
+  nomeInicial?: string;
+  categoriaInicial?: string;
+  codigoInicial?: string;
+  aoFechar: () => void;
+  aoSalvo: (id: string, dados: Dados) => void;
+  avisar: (m: string, erro?: boolean) => void;
+}
+
+/** Janela de criar/editar insumo. Usada no cadastro, no inventário, na contagem e nas buscas. */
+export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExistentes = [], nomeInicial, categoriaInicial, codigoInicial, aoFechar, aoSalvo, avisar }: Props) {
+  const [lendo, setLendo] = useState(false);
+  const [cods, setCods] = useState<Cod[]>(() => {
+    const base = codigosExistentes.map((c) => ({ codigo: c.codigo, marca: c.marca, embalagem: c.embalagem_qtd == null ? "" : String(c.embalagem_qtd).replace(".", ",") }));
+    return codigoInicial && !base.some((c) => c.codigo === codigoInicial) ? [...base, { codigo: codigoInicial, marca: "", embalagem: "" }] : base;
+  });
+  const [novoCod, setNovoCod] = useState("");
+  const supabase = useMemo(() => criarClienteNavegador(), []);
+  const [f, setF] = useState({
+    nome: insumo?.nome ?? nomeInicial ?? "",
+    marca: insumo?.marca ?? "",
+    tipo: (insumo?.tipo ?? "producao") as TipoInsumo,
+    localizacao: insumo?.localizacao ?? localizacoes[0] ?? "",
+    categoria: insumo?.categoria ?? categoriaInicial ?? categorias[0] ?? "Geral",
+    unidade: (insumo?.unidade ?? "un") as Unidade,
+    estoque_minimo: insumo ? String(insumo.estoque_minimo).replace(".", ",") : "",
+    contar_semanal: insumo?.contar_semanal ?? false,
+    validade_padrao_dias: insumo?.validade_padrao_dias ? String(insumo.validade_padrao_dias) : "",
+    observacao: insumo?.observacao ?? "",
+  });
+  const [salvando, setSalvando] = useState(false);
+  const set = (k: keyof typeof f, v: string | boolean) => setF((x) => ({ ...x, [k]: v }));
+
+  async function salvar() {
+    if (!f.nome.trim()) return avisar("Dê um nome ao insumo.", true);
+    const minimo = f.estoque_minimo ? numeroBR(f.estoque_minimo) : 0;
+    if (isNaN(minimo) || minimo < 0) return avisar("Estoque mínimo inválido.", true);
+    const dados: Dados = {
+      nome: f.nome.trim(), marca: f.marca.trim(), tipo: f.tipo, localizacao: f.localizacao.trim(),
+      categoria: f.categoria.trim() || "Geral", unidade: f.unidade, estoque_minimo: minimo,
+      contar_semanal: f.contar_semanal, validade_padrao_dias: f.validade_padrao_dias ? parseInt(f.validade_padrao_dias, 10) || null : null,
+      observacao: f.observacao.trim(),
+    };
+    setSalvando(true);
+    const r = insumo
+      ? await supabase.from("insumos").update(dados).eq("id", insumo.id).select("id").single()
+      : await supabase.from("insumos").insert(dados).select("id").single();
+    setSalvando(false);
+    if (r.error) {
+      return avisar(
+        /row-level security/i.test(r.error.message) ? "Só administradores e gerentes criam insumos. Peça para alguém com esse acesso."
+          : /insumos_codigo_barras_idx|duplicate key/i.test(r.error.message) ? "Já existe um insumo com esse código de barras."
+          : r.error.message,
+        true,
+      );
+    }
+    // códigos de barras: grava os novos/alterados e remove os tirados
+    const id = r.data.id as string;
+    const atuais = cods.filter((c) => c.codigo.trim());
+    const removidos = codigosExistentes.filter((c) => !atuais.some((a) => a.codigo === c.codigo)).map((c) => c.codigo);
+    if (removidos.length) await supabase.from("codigos_barras").delete().in("codigo", removidos);
+    if (atuais.length) {
+      const up = await supabase.from("codigos_barras").upsert(
+        atuais.map((c) => ({ codigo: c.codigo.trim(), insumo_id: id, marca: c.marca.trim() || dados.marca, embalagem_qtd: c.embalagem ? numeroBR(c.embalagem) || null : null, embalagem_unidade: f.unidade })),
+      );
+      if (up.error) return avisar(/duplicate|unique/i.test(up.error.message) ? "Um desses códigos já pertence a outro insumo." : up.error.message, true);
+    }
+    aoSalvo(id, dados);
+  }
+
+  function adicionarCodigo(c: string) {
+    const codigo = c.trim();
+    if (!codigo) return;
+    if (cods.some((x) => x.codigo === codigo)) return avisar("Esse código já está na lista.", true);
+    setCods((x) => [...x, { codigo, marca: "", embalagem: "" }]);
+    setNovoCod("");
+  }
+
+  if (lendo) return <LeitorCodigo aoLer={(c) => { adicionarCodigo(c); setLendo(false); }} aoFechar={() => setLendo(false)} />;
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" onClick={aoFechar}>
+      <div className="w-full max-w-lg rounded-t-2xl bg-card p-5 shadow-xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-lg font-semibold">{insumo ? "Editar insumo" : "Novo insumo"}</h2>
+          <button className="botao-secundario !px-2 !py-1" onClick={aoFechar} aria-label="Fechar">✕</button>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="space-y-1 sm:col-span-2"><span className="text-sm font-medium">Nome</span>
+            <input id="ins-nome" className="campo" value={f.nome} onChange={(e) => set("nome", e.target.value)} autoFocus={!insumo} /></label>
+          <label className="space-y-1"><span className="text-sm font-medium">Marca <span className="text-muted">(principal)</span></span>
+            <input id="ins-marca" className="campo" placeholder="ex.: Campo Belo" value={f.marca} onChange={(e) => set("marca", e.target.value)} /></label>
+          <label className="space-y-1"><span className="text-sm font-medium">Tipo de item</span>
+            <select id="ins-tipo" className="campo" value={f.tipo} onChange={(e) => set("tipo", e.target.value)}>
+              {(Object.keys(TIPOS_INSUMO) as TipoInsumo[]).map((t) => <option key={t} value={t}>{TIPOS_INSUMO[t]}</option>)}
+            </select></label>
+          <label className="space-y-1"><span className="text-sm font-medium">Localização <span className="text-muted">(onde está guardado)</span></span>
+            <input id="ins-local" className="campo" list="locais-insumo" placeholder="ex.: Café, Casa, Depósito" value={f.localizacao} onChange={(e) => set("localizacao", e.target.value)} />
+            <datalist id="locais-insumo">{localizacoes.map((c) => <option key={c} value={c} />)}</datalist></label>
+          <label className="space-y-1"><span className="text-sm font-medium">Categoria <span className="text-muted">(prateleira / grupo)</span></span>
+            <input id="ins-categoria" className="campo" list="categorias-insumo" value={f.categoria} onChange={(e) => set("categoria", e.target.value)} />
+            <datalist id="categorias-insumo">{categorias.map((c) => <option key={c} value={c} />)}</datalist></label>
+          <label className="space-y-1"><span className="text-sm font-medium">Unidade de controle</span>
+            <select id="ins-unidade" className="campo" value={f.unidade} onChange={(e) => set("unidade", e.target.value)}>
+              {(Object.keys(UNIDADES) as Unidade[]).map((u) => <option key={u} value={u}>{UNIDADES[u]}</option>)}
+            </select></label>
+          <label className="space-y-1"><span className="text-sm font-medium">Estoque mínimo <span className="text-muted">({f.unidade}, opcional)</span></span>
+            <input id="ins-minimo" className="campo" inputMode="decimal" value={f.estoque_minimo} onChange={(e) => set("estoque_minimo", e.target.value)} /></label>
+          <label className="space-y-1"><span className="text-sm font-medium">Validade padrão <span className="text-muted">(dias, opcional)</span></span>
+            <input id="ins-validade" className="campo" inputMode="numeric" value={f.validade_padrao_dias} onChange={(e) => set("validade_padrao_dias", e.target.value)} /></label>
+          <div className="space-y-1 sm:col-span-2">
+            <span className="text-sm font-medium">Códigos de barras (EAN) <span className="text-muted">· um por embalagem/marca</span></span>
+            {cods.length > 0 && (
+              <ul className="divide-y divide-border rounded-lg border border-border">
+                {cods.map((c, k) => (
+                  <li key={c.codigo} className="grid grid-cols-[1fr_auto] gap-1 p-2 sm:grid-cols-[1.2fr_1fr_1fr_auto]">
+                    <span className="self-center font-mono text-sm">{c.codigo}</span>
+                    <input className="campo !py-1 text-sm sm:col-start-2" placeholder="marca" value={c.marca} onChange={(e) => setCods((x) => x.map((y, j) => (j === k ? { ...y, marca: e.target.value } : y)))} />
+                    <input className="campo !py-1 text-sm" inputMode="decimal" placeholder={`embalagem (${f.unidade})`} value={c.embalagem} onChange={(e) => setCods((x) => x.map((y, j) => (j === k ? { ...y, embalagem: e.target.value } : y)))} />
+                    <button type="button" className="botao-perigo !px-2 !py-1 text-xs" onClick={() => setCods((x) => x.filter((_, j) => j !== k))}>✕</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <span className="flex gap-1">
+              <input id="ins-codigo" className="campo" inputMode="numeric" placeholder="bipe ou digite o código" value={novoCod} onChange={(e) => setNovoCod(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); adicionarCodigo(novoCod); } }} />
+              <button type="button" className="botao-secundario" onClick={() => adicionarCodigo(novoCod)} disabled={!novoCod.trim()}>+</button>
+              <button type="button" className="botao-secundario !px-3" onClick={() => setLendo(true)} title="Ler com a câmera">📷</button>
+            </span>
+            <span className="block text-xs text-muted">A embalagem diz quanto vem em cada pacote (ex.: 1 para 1 kg de farinha). Ao bipar na entrada, a quantidade já vem preenchida.</span>
+          </div>
+          <label className="flex items-center gap-2 self-end pb-2 text-sm">
+            <input id="ins-semanal" type="checkbox" checked={f.contar_semanal} onChange={(e) => set("contar_semanal", e.target.checked)} />
+            Item caro: entra na contagem semanal
+          </label>
+          <label className="space-y-1 sm:col-span-2"><span className="text-sm font-medium">Observação</span>
+            <input id="ins-obs" className="campo" value={f.observacao} onChange={(e) => set("observacao", e.target.value)} /></label>
+        </div>
+        <div className="mt-4 flex gap-2">
+          <button className="botao-primario" onClick={salvar} disabled={salvando}>{salvando ? "Salvando…" : insumo ? "Salvar" : "Criar insumo"}</button>
+          <button className="botao-secundario" onClick={aoFechar}>Cancelar</button>
+        </div>
+      </div>
+    </div>
+  );
+}

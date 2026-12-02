@@ -2,24 +2,26 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { criarClienteNavegador } from "@/lib/supabase/client";
-import type { Fornecedor, ItemEstoque, Perfil } from "@/lib/tipos";
+import type { CodigoBarras, Fornecedor, ItemEstoque, Perfil } from "@/lib/tipos";
 
 /** Carrega a visão do estoque (saldos, alertas, consumo) e os fornecedores, em tempo real. */
 export function useEstoque() {
   const supabase = useMemo(() => criarClienteNavegador(), []);
   const [itens, setItens] = useState<ItemEstoque[]>([]);
   const [fornecedores, setFornecedores] = useState<Fornecedor[]>([]);
+  const [codigos, setCodigos] = useState<CodigoBarras[]>([]);
   const [perfil, setPerfil] = useState<Perfil | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const recarregar = useCallback(async () => {
-    const [e, f] = await Promise.all([
+    const [e, f, cb] = await Promise.all([
       supabase.from("v_estoque").select("*").order("categoria").order("nome"),
       supabase.from("fornecedores").select("*").order("nome"),
+      supabase.from("codigos_barras").select("*"),
     ]);
-    const falha = e.error || f.error;
+    const falha = e.error || f.error || cb.error;
     if (falha) return setErro(falha.message);
     setErro(null);
     setItens(
@@ -32,6 +34,7 @@ export function useEstoque() {
       })),
     );
     setFornecedores((f.data ?? []) as Fornecedor[]);
+    setCodigos(((cb.data ?? []) as CodigoBarras[]).map((x) => ({ ...x, embalagem_qtd: x.embalagem_qtd == null ? null : Number(x.embalagem_qtd) })));
   }, [supabase]);
 
   useEffect(() => {
@@ -55,6 +58,7 @@ export function useEstoque() {
       .on("postgres_changes", { event: "*", schema: "public", table: "lotes" }, agendar)
       .on("postgres_changes", { event: "*", schema: "public", table: "movimentos" }, agendar)
       .on("postgres_changes", { event: "*", schema: "public", table: "fornecedores" }, agendar)
+      .on("postgres_changes", { event: "*", schema: "public", table: "codigos_barras" }, agendar)
       .subscribe();
     return () => {
       vivo = false;
@@ -64,5 +68,5 @@ export function useEstoque() {
   }, [supabase, recarregar]);
 
   const gestor = perfil?.papel === "admin" || perfil?.papel === "gerente";
-  return { supabase, itens, fornecedores, perfil, gestor, carregando, erro, recarregar };
+  return { supabase, itens, fornecedores, codigos, perfil, gestor, carregando, erro, recarregar };
 }

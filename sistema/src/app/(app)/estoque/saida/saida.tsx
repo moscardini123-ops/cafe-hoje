@@ -5,11 +5,13 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useAviso } from "@/components/aviso";
 import { SeletorInsumo } from "@/components/seletor-insumo";
+import { EditorInsumo } from "@/components/editor-insumo";
 import { MOTIVOS, MOTIVOS_SAIDA, numeroBR, qtd, type ItemEstoque, type MotivoSaida } from "@/lib/tipos";
 import { useEstoque } from "../use-estoque";
 
 export function Saida() {
-  const { supabase, itens, carregando } = useEstoque();
+  const { supabase, itens, codigos, carregando, gestor, recarregar } = useEstoque();
+  const [criando, setCriando] = useState<{ nome: string; codigo?: string } | null>(null);
   const { avisar, Aviso } = useAviso();
   const router = useRouter();
   const [insumo, setInsumo] = useState<ItemEstoque | null>(null);
@@ -64,7 +66,7 @@ export function Saida() {
 
         <label className="block space-y-1">
           <span className="text-sm font-medium">Insumo</span>
-          <SeletorInsumo itens={itens} valor={insumo} aoEscolher={setInsumo} />
+          <SeletorInsumo itens={itens} codigos={codigos} valor={insumo} aoEscolher={(i) => setInsumo(i)} aoCriar={gestor ? (nome, codigo) => setCriando({ nome, codigo }) : undefined} />
         </label>
 
         <label className="block space-y-1">
@@ -88,6 +90,19 @@ export function Saida() {
           <p className="mb-1 font-medium">Registrado agora</p>
           <ul className="space-y-0.5 text-muted">{ultimos.map((u, i) => <li key={i}>{u}</li>)}</ul>
         </div>
+      )}
+
+      {criando !== null && (
+        <EditorInsumo
+          insumo={null}
+          nomeInicial={criando.nome}
+          codigoInicial={criando.codigo}
+          categorias={[...new Set(itens.map((i) => i.categoria))].sort()}
+          localizacoes={[...new Set(itens.map((i) => i.localizacao).filter(Boolean))].sort()}
+          aoFechar={() => setCriando(null)}
+          aoSalvo={async (id) => { setCriando(null); await recarregar(); const { data } = await supabase.from("v_estoque").select("*").eq("id", id).single(); if (data) setInsumo({ ...(data as ItemEstoque), saldo: 0, custo_medio: 0 } as ItemEstoque); }}
+          avisar={avisar}
+        />
       )}
     </div>
   );

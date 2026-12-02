@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useAviso } from "@/components/aviso";
+import { EditorInsumo } from "@/components/editor-insumo";
+import { LeitorCodigo } from "@/components/leitor-codigo";
 import { brl, numeroBR, qtd, type ItemEstoque } from "@/lib/tipos";
 import { useEstoque } from "../use-estoque";
 
@@ -12,7 +14,10 @@ const CHAVE = "inventario-rascunho";
 /** Inventário inicial: para cada insumo, quantidade na prateleira, custo e validade.
  *  Cada linha vira um lote (entrada com motivo "ajuste_entrada" e nota "Inventário inicial"). */
 export function Inventario() {
-  const { supabase, itens, carregando, recarregar } = useEstoque();
+  const { supabase, itens, carregando, recarregar, gestor } = useEstoque();
+  const [criando, setCriando] = useState<{ categoria?: string; codigo?: string } | null>(null);
+  const [lendo, setLendo] = useState(false);
+  const [destaque, setDestaque] = useState<string | null>(null);
   const { avisar, Aviso } = useAviso();
   const [linhas, setLinhas] = useState<Record<string, Linha>>({});
   const [gravando, setGravando] = useState(false);
@@ -75,16 +80,35 @@ export function Inventario() {
     setLinhas({});
   }
 
+  function focar(id: string) {
+    const i = ativos.find((x) => x.id === id);
+    if (!i) return;
+    setCategoriaAberta(i.categoria);
+    setDestaque(id);
+    setTimeout(() => document.getElementById(`q-${id}`)?.focus(), 50);
+  }
+
+  function lido(codigo: string) {
+    setLendo(false);
+    const achado = ativos.find((i) => i.codigos.includes(codigo));
+    if (achado) focar(achado.id);
+    else if (gestor) setCriando({ categoria: categoriaAberta ?? undefined, codigo });
+    else avisar(`Código ${codigo} não cadastrado. Peça a um gestor para criar o insumo.`, true);
+  }
+
   if (carregando) return <p className="text-muted">Carregando…</p>;
+  if (lendo) return <LeitorCodigo aoLer={lido} aoFechar={() => setLendo(false)} />;
 
   return (
     <div className="max-w-3xl pb-28">
-      <header className="mb-3 flex items-center gap-2">
+      <header className="mb-3 flex flex-wrap items-center gap-2">
         <Link href="/estoque" className="botao-secundario !px-2 !py-1">←</Link>
-        <div>
+        <div className="mr-auto">
           <h1 className="text-xl font-semibold">Inventário inicial</h1>
           <p className="text-xs text-muted">Ande pela prateleira, categoria por categoria. Digite o que tem, o preço que pagou e, se souber, a validade.</p>
         </div>
+        <button className="botao-secundario" onClick={() => setLendo(true)} title="Bipar código de barras">📷 Bipar</button>
+        {gestor && <button className="botao-primario" onClick={() => setCriando({ categoria: categoriaAberta ?? undefined })}>+ Novo insumo</button>}
       </header>
       {Aviso}
 
@@ -109,9 +133,9 @@ export function Inventario() {
         {ativos.filter((i) => i.categoria === categoriaAberta).map((i) => {
           const l = linha(i);
           return (
-            <li key={i.id} className={`p-3 ${l.gravado ? "bg-success/5" : l.erro ? "bg-danger/5" : ""}`}>
+            <li key={i.id} className={`p-3 ${l.gravado ? "bg-success/5" : l.erro ? "bg-danger/5" : destaque === i.id ? "bg-primary/5" : ""}`}>
               <div className="flex items-center justify-between gap-2">
-                <p className="font-medium">{i.nome} <span className="text-xs text-muted">({i.unidade})</span></p>
+                <p className="font-medium">{i.nome}{i.marca ? <span className="text-muted"> · {i.marca}</span> : ""} <span className="text-xs text-muted">({i.unidade})</span></p>
                 {l.gravado && <span className="etiqueta bg-success/10 text-success">gravado</span>}
                 {i.saldo > 0 && !l.gravado && <span className="etiqueta bg-accent/30">já tem {qtd(i.saldo, i.unidade)} no sistema</span>}
               </div>
@@ -131,6 +155,24 @@ export function Inventario() {
           );
         })}
       </ul>
+      {gestor && (
+        <button className="mt-2 text-sm text-primary hover:underline" onClick={() => setCriando({ categoria: categoriaAberta ?? undefined })}>
+          + Tem algo nesta prateleira que não está na lista? Criar insumo em &ldquo;{categoriaAberta}&rdquo;
+        </button>
+      )}
+
+      {criando && (
+        <EditorInsumo
+          insumo={null}
+          categorias={categorias}
+          localizacoes={[...new Set(itens.map((i) => i.localizacao).filter(Boolean))].sort()}
+          categoriaInicial={criando.categoria}
+          codigoInicial={criando.codigo}
+          aoFechar={() => setCriando(null)}
+          aoSalvo={async (id) => { setCriando(null); await recarregar(); setTimeout(() => focar(id), 300); }}
+          avisar={avisar}
+        />
+      )}
 
       <div className="fixed inset-x-0 bottom-14 md:bottom-0 z-10 border-t border-border bg-card px-4 py-3">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-2 text-sm">

@@ -97,22 +97,43 @@ export interface Fornecedor {
   ativo: boolean;
 }
 
+export type TipoInsumo = "producao" | "revenda" | "embalagem" | "limpeza" | "outro";
+export const TIPOS_INSUMO: Record<TipoInsumo, string> = {
+  producao: "Insumo de produção",
+  revenda: "Produto de revenda",
+  embalagem: "Embalagem / descartável",
+  limpeza: "Limpeza",
+  outro: "Outro",
+};
+
 export interface Insumo {
   id: string;
   nome: string;
+  marca: string;
+  tipo: TipoInsumo;
   categoria: string;
+  localizacao: string;
   unidade: Unidade;
   estoque_minimo: number;
   contar_semanal: boolean;
   validade_padrao_dias: number | null;
-  codigo_barras: string | null;
   ultimo_custo: number | null;
   ativo: boolean;
   observacao: string;
 }
 
+/** Um código de barras (EAN) de uma embalagem de um insumo. */
+export interface CodigoBarras {
+  codigo: string;
+  insumo_id: string;
+  marca: string;
+  embalagem_qtd: number | null;
+  embalagem_unidade: string | null;
+}
+
 /** Linha da view v_estoque: insumo + saldo, custo médio, alertas e consumo. */
 export interface ItemEstoque extends Insumo {
+  codigos: string[];
   saldo: number;
   custo_medio: number;
   valor_estoque: number;
