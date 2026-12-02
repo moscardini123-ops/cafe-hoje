@@ -101,6 +101,7 @@ export function Saida() {
       {criando !== null && (
         <EditorInsumo
           insumo={null}
+          simples
           nomeInicial={criando.nome}
           codigoInicial={criando.codigo}
           categorias={[...new Set(itens.map((i) => i.categoria))].sort()}

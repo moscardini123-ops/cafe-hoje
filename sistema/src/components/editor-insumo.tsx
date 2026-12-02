@@ -18,14 +18,16 @@ interface Props {
   nomeInicial?: string;
   categoriaInicial?: string;
   codigoInicial?: string;
+  simples?: boolean;                  // modo rápido (bipe no inventário): só o essencial, resto em "mais opções"
   aoFechar: () => void;
   aoSalvo: (id: string, dados: Dados) => void;
   avisar: (m: string, erro?: boolean) => void;
 }
 
 /** Janela de criar/editar insumo. Usada no cadastro, no inventário, na contagem e nas buscas. */
-export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExistentes = [], nomeInicial, categoriaInicial, codigoInicial, aoFechar, aoSalvo, avisar }: Props) {
+export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExistentes = [], nomeInicial, categoriaInicial, codigoInicial, simples = false, aoFechar, aoSalvo, avisar }: Props) {
   const [lendo, setLendo] = useState(false);
+  const [maisOpcoes, setMaisOpcoes] = useState(!simples);
   const [cods, setCods] = useState<Cod[]>(() => {
     const base = codigosExistentes.map((c) => ({ codigo: c.codigo, marca: c.marca, embalagem: c.embalagem_qtd == null ? "" : String(c.embalagem_qtd).replace(".", ",") }));
     return codigoInicial && !base.some((c) => c.codigo === codigoInicial) ? [...base, { codigo: codigoInicial, marca: "", embalagem: "" }] : base;
@@ -98,7 +100,10 @@ export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExi
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" onClick={aoFechar}>
       <div className="flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-2xl bg-card shadow-xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <div className="flex items-center justify-between px-5 pt-5 pb-3">
-          <h2 className="text-lg font-semibold">{insumo ? "Editar insumo" : "Novo insumo"}</h2>
+          <div>
+            <h2 className="text-lg font-semibold">{insumo ? "Editar insumo" : simples ? "Produto novo" : "Novo insumo"}</h2>
+            {simples && !insumo && <p className="text-xs text-muted">Só o essencial agora. Depois de criar, você digita quanto tem na prateleira.</p>}
+          </div>
           <button className="botao-secundario !px-2" onClick={aoFechar} aria-label="Fechar"><Icone nome="fechar" /></button>
         </div>
         <div className="grid flex-1 gap-3 overflow-y-auto px-5 pb-3 sm:grid-cols-2">
@@ -106,6 +111,15 @@ export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExi
             <input id="ins-nome" className="campo" value={f.nome} onChange={(e) => set("nome", e.target.value)} autoFocus={!insumo} /></label>
           <label className="space-y-1"><span className="text-sm font-medium">Marca <span className="text-muted">(principal)</span></span>
             <input id="ins-marca" className="campo" placeholder="ex.: Campo Belo" value={f.marca} onChange={(e) => set("marca", e.target.value)} /></label>
+          <label className="space-y-1"><span className="text-sm font-medium">Prateleira / grupo</span>
+            <input id="ins-categoria" className="campo" list="categorias-insumo" value={f.categoria} onChange={(e) => set("categoria", e.target.value)} />
+            <datalist id="categorias-insumo">{categorias.map((c) => <option key={c} value={c} />)}</datalist></label>
+          <label className="space-y-1"><span className="text-sm font-medium">Como você conta esse item?</span>
+            <select id="ins-unidade" className="campo" value={f.unidade} onChange={(e) => set("unidade", e.target.value)}>
+              {(Object.keys(UNIDADES) as Unidade[]).map((u) => <option key={u} value={u}>{UNIDADES[u]}</option>)}
+            </select>
+            <span className="block text-xs text-muted">Farinha em quilo, leite em litro, ovo em unidade, guardanapo em pacote.</span></label>
+          {maisOpcoes && (<>
           <label className="space-y-1"><span className="text-sm font-medium">Tipo de item</span>
             <select id="ins-tipo" className="campo" value={f.tipo} onChange={(e) => set("tipo", e.target.value)}>
               {(Object.keys(TIPOS_INSUMO) as TipoInsumo[]).map((t) => <option key={t} value={t}>{TIPOS_INSUMO[t]}</option>)}
@@ -113,26 +127,22 @@ export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExi
           <label className="space-y-1"><span className="text-sm font-medium">Localização <span className="text-muted">(onde está guardado)</span></span>
             <input id="ins-local" className="campo" list="locais-insumo" placeholder="ex.: Café, Casa, Depósito" value={f.localizacao} onChange={(e) => set("localizacao", e.target.value)} />
             <datalist id="locais-insumo">{localizacoes.map((c) => <option key={c} value={c} />)}</datalist></label>
-          <label className="space-y-1"><span className="text-sm font-medium">Categoria <span className="text-muted">(prateleira / grupo)</span></span>
-            <input id="ins-categoria" className="campo" list="categorias-insumo" value={f.categoria} onChange={(e) => set("categoria", e.target.value)} />
-            <datalist id="categorias-insumo">{categorias.map((c) => <option key={c} value={c} />)}</datalist></label>
-          <label className="space-y-1"><span className="text-sm font-medium">Unidade de controle</span>
-            <select id="ins-unidade" className="campo" value={f.unidade} onChange={(e) => set("unidade", e.target.value)}>
-              {(Object.keys(UNIDADES) as Unidade[]).map((u) => <option key={u} value={u}>{UNIDADES[u]}</option>)}
-            </select></label>
           <label className="space-y-1"><span className="text-sm font-medium">Estoque mínimo <span className="text-muted">({f.unidade}, opcional)</span></span>
-            <input id="ins-minimo" className="campo" inputMode="decimal" value={f.estoque_minimo} onChange={(e) => set("estoque_minimo", e.target.value)} /></label>
+            <input id="ins-minimo" className="campo" inputMode="decimal" value={f.estoque_minimo} onChange={(e) => set("estoque_minimo", e.target.value)} />
+            <span className="block text-xs text-muted">Abaixo disso entra na lista de compra.</span></label>
           <label className="space-y-1"><span className="text-sm font-medium">Validade padrão <span className="text-muted">(dias, opcional)</span></span>
-            <input id="ins-validade" className="campo" inputMode="numeric" value={f.validade_padrao_dias} onChange={(e) => set("validade_padrao_dias", e.target.value)} /></label>
+            <input id="ins-validade" className="campo" inputMode="numeric" value={f.validade_padrao_dias} onChange={(e) => set("validade_padrao_dias", e.target.value)} />
+            <span className="block text-xs text-muted">Só sugere a data na entrada.</span></label>
+          </>)}
           <div className="space-y-1 sm:col-span-2">
-            <span className="text-sm font-medium">Códigos de barras (EAN) <span className="text-muted">· um por embalagem/marca</span></span>
+            <span className="text-sm font-medium">Código de barras</span>
             {cods.length > 0 && (
               <ul className="divide-y divide-border rounded-lg border border-border">
                 {cods.map((c, k) => (
                   <li key={c.codigo} className="grid grid-cols-[1fr_auto] gap-1 p-2 sm:grid-cols-[1.2fr_1fr_1fr_auto]">
                     <span className="self-center font-mono text-sm">{c.codigo}</span>
-                    <input className="campo !py-1 text-sm sm:col-start-2" placeholder="marca" value={c.marca} onChange={(e) => setCods((x) => x.map((y, j) => (j === k ? { ...y, marca: e.target.value } : y)))} />
-                    <input className="campo !py-1 text-sm" inputMode="decimal" placeholder={`embalagem (${f.unidade})`} value={c.embalagem} onChange={(e) => setCods((x) => x.map((y, j) => (j === k ? { ...y, embalagem: e.target.value } : y)))} />
+                    <input className="campo !py-1 text-sm sm:col-start-2" placeholder="marca (opcional)" value={c.marca} onChange={(e) => setCods((x) => x.map((y, j) => (j === k ? { ...y, marca: e.target.value } : y)))} />
+                    <input className="campo !py-1 text-sm" inputMode="decimal" placeholder={`quanto vem no pacote, em ${f.unidade} (opcional)`} value={c.embalagem} onChange={(e) => setCods((x) => x.map((y, j) => (j === k ? { ...y, embalagem: e.target.value } : y)))} />
                     <button type="button" className="botao-perigo !px-2 !py-1 text-xs" onClick={() => setCods((x) => x.filter((_, j) => j !== k))}>✕</button>
                   </li>
                 ))}
@@ -143,14 +153,18 @@ export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExi
               <button type="button" className="botao-secundario" onClick={() => adicionarCodigo(novoCod)} disabled={!novoCod.trim()}>+</button>
               <button type="button" className="botao-secundario !px-3" onClick={() => setLendo(true)} title="Ler com a câmera" aria-label="Ler código com a câmera"><Icone nome="camera" /></button>
             </span>
-            <span className="block text-xs text-muted">A embalagem diz quanto vem em cada pacote (ex.: 1 para 1 kg de farinha). Ao bipar na entrada, a quantidade já vem preenchida.</span>
+            <span className="block text-xs text-muted">&ldquo;Quanto vem no pacote&rdquo; é opcional: se o pacote de farinha tem 1 kg, escreva 1; se a caixa de ovos tem 12, escreva 12. Serve só para a entrada preencher a quantidade sozinha quando você bipar.</span>
           </div>
+          {maisOpcoes ? (<>
           <label className="flex items-center gap-2 self-end pb-2 text-sm">
             <input id="ins-semanal" type="checkbox" checked={f.contar_semanal} onChange={(e) => set("contar_semanal", e.target.checked)} />
             Item caro: entra na contagem semanal
           </label>
           <label className="space-y-1 sm:col-span-2"><span className="text-sm font-medium">Observação</span>
             <input id="ins-obs" className="campo" value={f.observacao} onChange={(e) => set("observacao", e.target.value)} /></label>
+          </>) : (
+            <button type="button" className="text-left text-sm text-primary underline sm:col-span-2" onClick={() => setMaisOpcoes(true)}>Mais opções (tipo, localização, mínimo, validade, contagem semanal)</button>
+          )}
         </div>
         <div className="flex gap-2 border-t border-border px-5 py-3">
           <button className="botao-primario flex-1" onClick={salvar} disabled={salvando}>{salvando ? "Salvando…" : insumo ? "Salvar" : "Criar insumo"}</button>

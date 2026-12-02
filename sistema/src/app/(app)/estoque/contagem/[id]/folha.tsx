@@ -140,6 +140,7 @@ export function FolhaContagem({ id }: { id: string }) {
       {criando && (
         <EditorInsumo
           insumo={null}
+          simples
           nomeInicial={criando.nome}
           codigoInicial={criando.codigo}
           categorias={[...new Set(itens.map((i) => i.categoria))].sort()}

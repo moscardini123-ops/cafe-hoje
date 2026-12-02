@@ -15,8 +15,9 @@ const CHAVE = "inventario-rascunho";
 /** Inventário inicial: para cada insumo, quantidade na prateleira, custo e validade.
  *  Cada linha vira um lote (entrada com motivo "ajuste_entrada" e nota "Inventário inicial"). */
 export function Inventario() {
-  const { supabase, itens, carregando, recarregar, gestor } = useEstoque();
+  const { supabase, itens, codigos, carregando, recarregar, gestor } = useEstoque();
   const [criando, setCriando] = useState<{ categoria?: string; codigo?: string } | null>(null);
+  const [editando, setEditando] = useState<ItemEstoque | null>(null);
   const [lendo, setLendo] = useState(false);
   const [destaque, setDestaque] = useState<string | null>(null);
   const { avisar, Aviso } = useAviso();
@@ -136,7 +137,10 @@ export function Inventario() {
           return (
             <li key={i.id} className={`p-3 ${l.gravado ? "bg-success/5" : l.erro ? "bg-danger/5" : destaque === i.id ? "bg-primary/5" : ""}`}>
               <div className="flex items-center justify-between gap-2">
-                <p className="font-medium">{i.nome}{i.marca ? <span className="text-muted"> · {i.marca}</span> : ""} <span className="text-xs text-muted">({i.unidade})</span></p>
+                <p className="flex min-w-0 items-center gap-1 font-medium">
+                  <span className="truncate">{i.nome}{i.marca ? <span className="text-muted"> · {i.marca}</span> : ""}</span> <span className="text-xs text-muted">({i.unidade})</span>
+                  {gestor && <button type="button" className="rounded-md p-1 text-muted hover:text-primary" onClick={() => setEditando(i)} aria-label={`Editar ${i.nome}`} title="Editar insumo"><Icone nome="cadastro" className="h-4 w-4" /></button>}
+                </p>
                 {l.gravado && <span className="etiqueta bg-success/10 text-success">gravado</span>}
                 {i.saldo > 0 && !l.gravado && <span className="etiqueta bg-accent/30">já tem {qtd(i.saldo, i.unidade)} no sistema</span>}
               </div>
@@ -165,12 +169,24 @@ export function Inventario() {
       {criando && (
         <EditorInsumo
           insumo={null}
+          simples
           categorias={categorias}
           localizacoes={[...new Set(itens.map((i) => i.localizacao).filter(Boolean))].sort()}
           categoriaInicial={criando.categoria}
           codigoInicial={criando.codigo}
           aoFechar={() => setCriando(null)}
-          aoSalvo={async (id) => { setCriando(null); await recarregar(); setTimeout(() => focar(id), 300); }}
+          aoSalvo={async (id) => { setCriando(null); await recarregar(); avisar("Criado. Agora digite quanto tem hoje e o preço."); setTimeout(() => focar(id), 300); }}
+          avisar={avisar}
+        />
+      )}
+      {editando && (
+        <EditorInsumo
+          insumo={editando}
+          categorias={categorias}
+          localizacoes={[...new Set(itens.map((i) => i.localizacao).filter(Boolean))].sort()}
+          codigosExistentes={codigos.filter((c) => c.insumo_id === editando.id)}
+          aoFechar={() => setEditando(null)}
+          aoSalvo={async () => { setEditando(null); await recarregar(); }}
           avisar={avisar}
         />
       )}
