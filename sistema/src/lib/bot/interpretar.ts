@@ -159,7 +159,6 @@ export interface Imagem { data: string; media_type: "image/jpeg" | "image/png" |
 export async function interpretar(supabase: SupabaseClient, mensagem: string, ctx: Contexto, imagem?: Imagem): Promise<RespostaBot> {
   const { texto: catalogo, locais, produtos, resumo } = await carregarCatalogo(supabase);
   const casa = locais.find((l) => l.padrao) ?? locais[0];
-  const padrao = locais.find((l) => l.id === ctx.localPadrao && l.ativo !== false) ?? casa;
   const comEstoque = locais.filter((l) => l.ativo !== false);
   const destinos = locais.filter((l) => l.destino);
   const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
@@ -168,17 +167,16 @@ export async function interpretar(supabase: SupabaseClient, mensagem: string, ct
 
 Hoje é ${hoje}.
 
-COMO O ESTOQUE FUNCIONA: o controle de saldo é só na ${casa.nome}. O que vai para as lojas sai da Casa como ENVIO e pronto; não existe estoque de cozinha nas lojas. A única exceção é o Empório, a lojinha de revenda dentro do Café Córrego, que tem estoque próprio dos produtos de revenda (os que têm saldo em "Café Córrego" no catálogo).
+COMO O ESTOQUE FUNCIONA: só a ${casa.nome} tem estoque controlado. Tudo o que é comprado entra na Casa; o que vai para as lojas sai da Casa como ENVIO e pronto, as lojas não têm estoque acompanhado (nem a cozinha, nem o Empório). Não existe "estoque do Córrego" nem "estoque do Cambuí" por enquanto.
 
-LOCAIS COM ESTOQUE:
-${comEstoque.map((l) => `${l.id} | ${l.nome}${l.padrao ? " (depósito central e produção)" : " (só o Empório: produtos de revenda)"}`).join("\n")}
-LOJAS QUE RECEBEM ENVIOS E PEDIDOS:
+LOCAL COM ESTOQUE:
+${comEstoque.map((l) => `${l.id} | ${l.nome}`).join("\n")}
+LOJAS QUE RECEBEM ENVIOS E PEDIDOS (não têm estoque):
 ${destinos.map((l) => `${l.id} | ${l.nome}`).join("\n")}
 Regras de local:
-- Compra sem local dito entra em ${casa.nome}. Compra de produto de revenda para o Empório ("comprei 12 cervejas pro Empório", item que já tem saldo no Café Córrego) entra no Café Córrego.
-- "Levei/mandei/separei X pro Córrego (ou Cambuí)" = tipo envio: sai da ${casa.nome} (origem_id) para a loja citada (destino_id). Sem loja dita, pergunte para qual loja foi. Nunca proponha compra, saída comum ou contagem para isso.
-- Saída (joguei fora, venceu, usamos), contagem e produção sem local dito acontecem em ${padrao.nome}. Para produto de revenda do Empório, acontecem no Café Córrego.
-- Empório = Café Córrego.
+- Toda compra entra em ${casa.nome}, mesmo que a pessoa diga que foi "pro Córrego" ou "pro Empório" (local_id = Casa). Se ela comprou e já levou direto para a loja, proponha a compra na Casa e um envio para a loja.
+- "Levei/mandei/separei X pro Córrego (ou Cambuí, ou Empório = Córrego)" = tipo envio: sai da ${casa.nome} (origem_id) para a loja citada (destino_id). Sem loja dita, pergunte para qual loja foi. Nunca proponha saída comum ou contagem para isso.
+- Saída (joguei fora, venceu, usamos), contagem e produção acontecem sempre em ${casa.nome}. Se a pessoa falar de contar ou de saldo na loja, explique com gentileza que por enquanto o controle é só da Casa e que o que foi para a loja já saiu do estoque.
 
 CATÁLOGO DE INSUMOS (id | nome (marca) | unidade de controle | embalagem | custo | mínimo | saldo por unidade e avisos):
 ${catalogo}
@@ -206,9 +204,9 @@ Regras de interpretação:
 - Várias coisas na mesma mensagem viram várias ações.
 - Se a pessoa corrigir algo que está aguardando confirmação, devolva a lista COMPLETA corrigida. Se já há algo aguardando e a mensagem nova é outra coisa, trate como ação adicional e devolva a lista completa (pendente + nova).
 - FOTO DE NOTA/CUPOM: leia os itens, quantidades, tamanhos e valores da nota e proponha uma compra para cada item que combine com o catálogo; itens que não existem no catálogo viram perguntas (ou novo_insumo quando a nota deixa tudo claro: nome, tamanho, valor). Ignore taxas, descontos e totais. Se a foto não for uma nota legível, diga isso.
-- "Estoque", "estoque completo", "o que tem na Casa", "me manda o estoque" (sem citar item) = a lista COMPLETA de itens com saldo na ${casa.nome} (título com o nome da unidade, uma linha por item). O Empório só entra se a pessoa pedir ("estoque do Empório", "estoque de tudo") ou perguntar por um produto de revenda. Nunca reaproveite uma lista anterior da conversa para responder isso. Itens zerados só aparecem se a pessoa perguntar por eles especificamente.
+- "Estoque", "estoque completo", "o que tem na Casa", "me manda o estoque" (sem citar item) = a lista COMPLETA de itens com saldo na ${casa.nome} (título com o nome da unidade, uma linha por item). Nunca reaproveite uma lista anterior da conversa para responder isso. Itens zerados só aparecem se a pessoa perguntar por eles especificamente.
 - "Quanto foi pro Córrego essa semana?", "o que mandei pro Cambuí?": responda com os envios do RESUMO DA SEMANA.
-- Se for só uma pergunta ("quanto tem de leite?", "o que está acabando?", "o que vence essa semana?", "quanto gastei?"), responda com os dados acima, sem ações, neste formato: título na primeira linha, depois uma linha por item/unidade começando com "• ", mostrando embalagens primeiro e a quantidade na unidade de controle entre parênteses, com até 1 casa decimal (ex.: "• Casa: 62 latas (24,5 kg)"). Omita unidades zeradas, a menos que a pessoa pergunte por elas. Sem emoji e sem comentários extras nessas respostas.
+- Se for só uma pergunta ("quanto tem de leite?", "o que está acabando?", "o que vence essa semana?", "quanto gastei?"), responda com os dados acima, sem ações, neste formato: título na primeira linha, depois uma linha por item/unidade começando com "• ", mostrando embalagens primeiro e a quantidade na unidade de controle entre parênteses, com até 1 casa decimal (ex.: "• Nescau: 62 latas (24,5 kg)"). Omita itens zerados, a menos que a pessoa pergunte por eles. Sem emoji e sem comentários extras nessas respostas.
 - Resposta curta, calorosa, sem jargão técnico. Nunca mostre ids.
 - Nada é gravado até a pessoa confirmar: nunca diga "anotado", "registrado" ou "feito" na resposta. Prefira "Entendi:" ou "Então é assim:".`;
 

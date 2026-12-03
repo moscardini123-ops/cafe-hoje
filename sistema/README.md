@@ -74,7 +74,7 @@ A chave publicável pode ficar no navegador; a segurança vem das políticas de 
 
 ## Modelo de estoque: central na Casa
 
-O saldo é controlado só na **Casa (depósito e produção)**. O que vai para as lojas é um **envio** (`enviar()`, motivo `envio`, destino em `movimentos.local_contraparte`): sai da Casa e já conta como consumo daquela loja; as lojas não têm estoque de cozinha. A exceção é o **Empório**, a lojinha de revenda dentro do Café Córrego, que mantém estoque próprio dos produtos de revenda no local "Café Córrego". O Café Cambuí fica `ativo = false` (sem estoque) mas `destino = true` (recebe envios e pedidos). A baixa automática por venda (GrandChef × ficha técnica) foi testada e deixada de lado por depender de fichas exatas e de estoque nas lojas; quando as lojas crescerem, o estoque periférico volta ligando a transferência (`transferir()` continua no banco).
+O saldo é controlado só na **Casa (depósito e produção)**. O que vai para as lojas é um **envio** (`enviar()`, motivo `envio`, destino em `movimentos.local_contraparte`): sai da Casa e já conta como consumo daquela loja; as lojas (Café Córrego com o Empório, Café Cambuí) não têm estoque acompanhado neste início. Elas ficam `ativo = false` (somem das telas e do bot) e `destino = true` (recebem envios e pedidos). Os lotes do inventário inicial do Córrego continuam no banco, só não aparecem. A baixa automática por venda (GrandChef × ficha técnica) foi testada e deixada de lado por depender de fichas exatas e de estoque nas lojas; quando as lojas crescerem, o estoque periférico volta ligando a transferência (`transferir()` continua no banco).
 
 ## Bot do Telegram
 
