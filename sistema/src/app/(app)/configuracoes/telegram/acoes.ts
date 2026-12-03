@@ -1,0 +1,45 @@
+"use server";
+
+import { headers } from "next/headers";
+import { revalidatePath } from "next/cache";
+import { criarClienteServidor } from "@/lib/supabase/server";
+import { chamarTelegram, segredoWebhook } from "@/lib/bot/telegram";
+
+async function exigirGestor() {
+  const supabase = await criarClienteServidor();
+  const { data } = await supabase.auth.getClaims();
+  const uid = data?.claims?.sub as string | undefined;
+  if (!uid) throw new Error("Sem sessão");
+  const { data: perfil } = await supabase.from("perfis").select("papel").eq("id", uid).maybeSingle();
+  if (!perfil || !["admin", "gerente"].includes(perfil.papel)) throw new Error("Só gestores mexem aqui.");
+  return supabase;
+}
+
+export async function liberarChat(formData: FormData) {
+  const supabase = await exigirGestor();
+  const chat_id = Number(formData.get("chat_id"));
+  const perfil_id = String(formData.get("perfil_id") || "") || null;
+  const local_padrao = String(formData.get("local_padrao") || "") || null;
+  const { error } = await supabase.from("telegram_usuarios").update({ perfil_id, local_padrao }).eq("chat_id", chat_id);
+  if (error) throw new Error(error.message);
+  revalidatePath("/configuracoes/telegram");
+}
+
+export async function removerChat(formData: FormData) {
+  const supabase = await exigirGestor();
+  const { error } = await supabase.from("telegram_usuarios").delete().eq("chat_id", Number(formData.get("chat_id")));
+  if (error) throw new Error(error.message);
+  revalidatePath("/configuracoes/telegram");
+}
+
+export async function registrarWebhook() {
+  await exigirGestor();
+  const h = await headers();
+  const host = process.env.NEXT_PUBLIC_SITE_URL || `https://${h.get("x-forwarded-host") || h.get("host")}`;
+  await chamarTelegram("setWebhook", {
+    url: `${host.replace(/\/$/, "")}/api/telegram`,
+    secret_token: segredoWebhook(),
+    allowed_updates: ["message", "edited_message"],
+  });
+  revalidatePath("/configuracoes/telegram");
+}

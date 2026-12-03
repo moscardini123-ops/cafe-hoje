@@ -63,5 +63,13 @@ Criar usuários: o auto-cadastro está desligado. Novos acessos são criados no 
 |---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Project Settings → API |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase → Project Settings → API Keys (`sb_publishable_...`) |
+| `TELEGRAM_BOT_TOKEN` | Telegram → @BotFather → /newbot (só para o bot) |
+| `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys (só para o bot) |
+| `SUPABASE_SECRET_KEY` | Supabase → Project Settings → API Keys → Secret keys (`sb_secret_...`, só para o bot) |
+| `TELEGRAM_WEBHOOK_SECRET` | opcional; se faltar, é derivado do token |
 
-A chave publicável pode ficar no navegador; a segurança vem das políticas de RLS. Nunca use a chave `service_role` ou `sb_secret_...` neste app.
+A chave publicável pode ficar no navegador; a segurança vem das políticas de RLS. A chave secreta só é lida no servidor, pela rota `/api/telegram`, e nunca chega ao navegador.
+
+## Bot do Telegram
+
+Quem está na loja escreve do jeito dela ("Comprei 10 latas de Nescau 395 g, paguei 180", "Levei 2 kg de açúcar pro Córrego", "Joguei fora 1 litro de leite", "Contei aqui 6 latas de milho"). A rota `/api/telegram` recebe a mensagem, o Claude (`claude-opus-5-5`, saída estruturada) transforma em ações usando o catálogo de insumos e unidades, o bot devolve o que entendeu e, depois do "sim", chama `bot_aplicar` no banco em nome do perfil ligado àquele chat. Foto enviada ao bot vai para a Caixa de notas. A liberação de cada chat e o registro do webhook ficam em **Configurações → Telegram** (`/configuracoes/telegram`), só para admin e gerente.
