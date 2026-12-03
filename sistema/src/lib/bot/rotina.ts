@@ -110,12 +110,12 @@ export async function rodarRotina(opts: { forcarLembrete?: boolean; soAvisos?: b
   };
 }
 
-/** A semana do estoque em números: compras, desperdício, produção, transferências, diferenças de contagem, itens que mais saíram. */
+/** A semana do estoque em números: compras, desperdício, produção, envios para as lojas, diferenças de contagem, itens que mais saíram. */
 async function resumoSemanal(supabase: ReturnType<typeof criarClienteAdmin>, locais: { id: string; nome: string }[]) {
   const desde = new Date(Date.now() - 7 * 86400e3).toISOString();
   const periodo = `${dataBR(desde).slice(0, 5)} a ${dataBR(new Date().toISOString()).slice(0, 5)}`;
-  const { data } = await supabase.from("movimentos").select("tipo, motivo, quantidade, custo_unitario, local_id, insumo_id, insumos(nome, unidade)").gte("criado_em", desde);
-  type M = { tipo: string; motivo: string; quantidade: number; custo_unitario: number; local_id: string; insumo_id: string; insumos: { nome: string; unidade: string } | null };
+  const { data } = await supabase.from("movimentos").select("tipo, motivo, quantidade, custo_unitario, local_id, local_contraparte, insumo_id, insumos(nome, unidade)").gte("criado_em", desde);
+  type M = { tipo: string; motivo: string; quantidade: number; custo_unitario: number; local_id: string; local_contraparte: string | null; insumo_id: string; insumos: { nome: string; unidade: string } | null };
   const m = (data ?? []) as unknown as M[];
   const valor = (f: (x: M) => boolean) => m.filter(f).reduce((s, x) => s + Number(x.quantidade) * Number(x.custo_unitario), 0);
   const conta = (f: (x: M) => boolean) => m.filter(f).length;
@@ -136,7 +136,7 @@ async function resumoSemanal(supabase: ReturnType<typeof criarClienteAdmin>, loc
     `🛒 Compras: ${brl(valor((x) => x.motivo === "compra"))} em ${conta((x) => x.motivo === "compra")} lançamentos${porLocal((x) => x.motivo === "compra") ? ` (${porLocal((x) => x.motivo === "compra")})` : ""}`,
     `👩‍🍳 Produção: ${brl(valor((x) => x.motivo === "producao"))} em insumos`,
     `🗑 Desperdício: ${brl(valor((x) => x.motivo === "desperdicio"))}${valor((x) => x.motivo === "consumo_equipe") > 0 ? ` · equipe ${brl(valor((x) => x.motivo === "consumo_equipe"))}` : ""}`,
-    `🚚 Transferências: ${conta((x) => x.motivo === "transferencia_saida")} envios, ${brl(valor((x) => x.motivo === "transferencia_saida"))}`,
+    `🚚 Envios para as lojas: ${brl(valor((x) => x.motivo === "envio"))} em ${conta((x) => x.motivo === "envio")} itens${locais.filter((l) => valor((x) => x.motivo === "envio" && x.local_contraparte === l.id) > 0).length ? ` (${locais.filter((l) => valor((x) => x.motivo === "envio" && x.local_contraparte === l.id) > 0).map((l) => `${esc(l.nome.replace("Café ", ""))} ${brl(valor((x) => x.motivo === "envio" && x.local_contraparte === l.id))}`).join(", ")})` : ""}`,
     `📋 Contagens: ${sobras + faltas} ajustes (${faltas} faltas = ${brl(valor((x) => x.motivo === "ajuste_saida"))}, ${sobras} sobras = ${brl(valor((x) => x.motivo === "ajuste_entrada"))})`,
     top.length ? `🔥 Mais consumidos:\n${top.map((t) => `• ${esc(t.nome)}: ${qtd(Math.round(t.q * 100) / 100, t.unidade)} (${brl(t.v)})`).join("\n")}` : "",
   ].filter(Boolean);

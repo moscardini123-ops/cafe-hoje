@@ -56,7 +56,7 @@ export function Estoque() {
           <div className="grid grid-cols-2 gap-2 sm:flex">
             <Link href="/estoque/entrada" className="botao-primario"><Icone nome="entrada" className="h-4 w-4" />Entrada</Link>
             <Link href="/estoque/saida" className="botao-secundario"><Icone nome="saida" className="h-4 w-4" />Saída</Link>
-            <Link href="/estoque/transferir" className="botao-secundario"><Icone nome="transferir" className="h-4 w-4" />Transferir</Link>
+            <Link href="/estoque/enviar" className="botao-secundario"><Icone nome="transferir" className="h-4 w-4" />Enviar para loja</Link>
             <Link href="/estoque/contagem" className="botao-secundario"><Icone nome="contagem" className="h-4 w-4" />Contagem</Link>
           </div>
         )}

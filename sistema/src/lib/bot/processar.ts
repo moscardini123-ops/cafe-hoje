@@ -321,7 +321,7 @@ async function resumirAcoes(supabase: SupabaseClient, acoes: AcaoBot[]) {
     const q = `${base}${a.como_contou && a.como_contou !== base ? ` (${a.como_contou})` : ""}`;
     switch (a.tipo) {
       case "compra": return `🛒 Compra em ${local(a.local_id)}: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}${a.custo_total ? `, ${brl(a.custo_total)}` : ", sem valor"}${a.validade ? `, vence ${a.validade.split("-").reverse().join("/")}` : ""}`;
-      case "transferencia": return `🚚 ${local(a.origem_id)} → ${local(a.destino_id)}: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}${a.pedido_id ? " (atende pedido)" : ""}`;
+      case "envio": return `🚚 Envio ${local(a.origem_id)} → ${local(a.destino_id)}: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}${a.pedido_id ? " (atende pedido)" : ""}`;
       case "saida": return `🗑 Saída em ${local(a.local_id)} (${a.motivo ?? "outro"}): <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}`;
       case "contagem": return `📋 Contagem em ${local(a.local_id)}: <b>${esc(nomeInsumo(a))}</b> = ${esc(q)}`;
       case "producao": return `👩‍🍳 Produção em ${local(a.local_id)}: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)} (baixa os insumos da ficha)`;
@@ -372,6 +372,7 @@ async function aplicar(supabase: SupabaseClient, p: Pendente): Promise<{ texto: 
     }
     if (a.tipo === "producao" && !a.produto_id) throw new Error(`Não sei qual produto é "${a.insumo_texto}".`);
     if (a.tipo !== "producao" && a.tipo !== "cancelar_pedido" && !insumo_id) throw new Error(`Não sei qual insumo é "${a.insumo_texto}".`);
+    if (a.tipo === "envio" && !a.destino_id) throw new Error(`Não sei para qual loja foi "${a.insumo_texto}".`);
     prontas.push({
       tipo: a.tipo,
       insumo_id,

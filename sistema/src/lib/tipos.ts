@@ -73,7 +73,7 @@ export const UNIDADES: Record<Unidade, string> = {
 };
 
 export type MotivoEntrada = "compra" | "devolucao" | "ajuste_entrada" | "transferencia_entrada";
-export type MotivoSaida = "producao" | "desperdicio" | "consumo_equipe" | "cortesia" | "degustacao" | "ajuste_saida" | "transferencia_saida" | "outro";
+export type MotivoSaida = "producao" | "desperdicio" | "consumo_equipe" | "cortesia" | "degustacao" | "ajuste_saida" | "transferencia_saida" | "envio" | "outro";
 export type Motivo = MotivoEntrada | MotivoSaida;
 
 export const MOTIVOS: Record<Motivo, { rotulo: string; icone: string }> = {
@@ -88,6 +88,7 @@ export const MOTIVOS: Record<Motivo, { rotulo: string; icone: string }> = {
   ajuste_saida: { rotulo: "Falta na contagem", icone: "ajuste_saida" },
   transferencia_entrada: { rotulo: "Recebido de outra unidade", icone: "transferir" },
   transferencia_saida: { rotulo: "Enviado para outra unidade", icone: "transferir" },
+  envio: { rotulo: "Enviado para a loja", icone: "transferir" },
   outro: { rotulo: "Outro", icone: "outro" },
 };
 export const MOTIVOS_SAIDA: MotivoSaida[] = ["producao", "desperdicio", "consumo_equipe", "cortesia", "degustacao", "outro"];
@@ -157,6 +158,7 @@ export interface Local {
   nome: string;
   padrao: boolean;
   ativo: boolean;
+  destino?: boolean;   // recebe envios e pedidos (Cambuí: sem estoque, só destino)
   ordem: number;
 }
 

@@ -26,7 +26,7 @@ const Cadastro = z.object({
 });
 
 const Acao = z.object({
-  tipo: z.enum(["compra", "transferencia", "saida", "contagem", "producao", "planejamento", "pedido", "cancelar_pedido", "cadastro"]),
+  tipo: z.enum(["compra", "envio", "saida", "contagem", "producao", "planejamento", "pedido", "cancelar_pedido", "cadastro"]),
   insumo_id: z.string().nullable().describe("id do insumo no catálogo; null se não existe lá ou se for produção"),
   produto_id: z.string().nullable().describe("só em produção/planejamento: id do produto com ficha técnica"),
   novo_insumo: NovoInsumo.nullable().describe("preencha só quando insumo_id for null e a pessoa confirmou/deixou claro que é um item novo"),
@@ -35,8 +35,8 @@ const Acao = z.object({
   como_contou: z.string().describe("como a pessoa falou, ex.: '10 latas de 395 g' ou '2 receitas'"),
   custo_total: z.number().nullable().describe("total pago em reais nessa compra; null se não disse ou se não é compra"),
   local_id: z.string().nullable().describe("unidade onde a compra entra, a saída/produção ocorre ou a contagem foi feita"),
-  origem_id: z.string().nullable().describe("só em transferência"),
-  destino_id: z.string().nullable().describe("só em transferência"),
+  origem_id: z.string().nullable().describe("em envio e pedido: de onde sai (normalmente a Casa)"),
+  destino_id: z.string().nullable().describe("em envio e pedido: a loja que recebe"),
   motivo: z.enum(MOTIVOS_BOT).nullable().describe("só em saída"),
   validade: z.string().nullable().describe("AAAA-MM-DD, só se a pessoa disse ou se está na nota"),
   pedido_id: z.string().nullable().describe("id do pedido aberto que esta transferência atende, ou que deve ser cancelado"),
@@ -56,7 +56,7 @@ interface LinhaCatalogo {
   id: string; nome: string; marca: string; unidade: string; embalagem_qtd: number | null; embalagem_nome: string; estoque_minimo: number;
   local_id: string; local_nome: string; saldo: number; proximo_vencimento: string | null; qtd_vencida: number; qtd_vencendo_7d: number; dias_cobertura: number | null; custo_medio: number;
 }
-export interface Local { id: string; nome: string; padrao: boolean }
+export interface Local { id: string; nome: string; padrao: boolean; ativo?: boolean; destino?: boolean }
 export interface Sugestao { insumo_id: string; nome: string; unidade: string; embalagem_qtd: number | null; embalagem_nome: string; saldo: number; comprar: number; motivo: string }
 export interface PedidoAberto { id: string; insumo_id: string; insumo: string; unidade: string; quantidade: number; origem: string; origem_id: string; destino: string; destino_id: string; pedido_em: string; observacao: string }
 export interface Catalogo { texto: string; locais: Local[]; produtos: string; resumo: string; sugestoes: Sugestao[]; pedidos: PedidoAberto[] }
@@ -65,7 +65,8 @@ const dataBR = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
 const n1 = (v: number) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 
 export async function carregarLocais(supabase: SupabaseClient): Promise<Local[]> {
-  const { data } = await supabase.from("locais").select("id, nome, padrao").eq("ativo", true).order("ordem");
+  // Locais com estoque (ativo) e destinos de envio (destino), mesmo sem estoque próprio (ex.: Cambuí).
+  const { data } = await supabase.from("locais").select("id, nome, padrao, ativo, destino").or("ativo.eq.true,destino.eq.true").order("ordem");
   return (data ?? []) as Local[];
 }
 
@@ -75,7 +76,7 @@ export async function carregarCatalogo(supabase: SupabaseClient): Promise<Catalo
     supabase.from("v_estoque_local").select("id, nome, marca, unidade, embalagem_qtd, embalagem_nome, estoque_minimo, local_id, local_nome, saldo, proximo_vencimento, qtd_vencida, qtd_vencendo_7d, dias_cobertura, custo_medio, consumo_diario").eq("ativo", true).order("nome"),
     carregarLocais(supabase),
     supabase.from("v_fichas_custo").select("produto_id, nome, rendimento, preparo").eq("tem_ficha", true).order("nome"),
-    supabase.from("movimentos").select("tipo, motivo, quantidade, custo_unitario, local_id").gte("criado_em", desde),
+    supabase.from("movimentos").select("tipo, motivo, quantidade, custo_unitario, local_id, local_contraparte").gte("criado_em", desde),
     supabase.from("notas_pendentes").select("id", { count: "exact", head: true }).is("processada_em", null),
     supabase.from("pedidos").select("id, insumo_id, quantidade, origem_id, destino_id, pedido_em, observacao, insumos(nome, unidade), origem:locais!pedidos_origem_id_fkey(nome), destino:locais!pedidos_destino_id_fkey(nome)").is("atendido_em", null).is("cancelado_em", null).order("pedido_em"),
   ]);
@@ -133,12 +134,14 @@ export async function carregarCatalogo(supabase: SupabaseClient): Promise<Catalo
     ? pedidos.map((p) => `${p.id} | ${p.insumo} ${n1(p.quantidade)} ${p.unidade} | de ${p.origem} para ${p.destino} | pedido em ${dataBR(p.pedido_em)}${p.observacao ? ` | ${p.observacao}` : ""}`).join("\n")
     : "(nenhum)";
 
-  const m = (movs ?? []) as { tipo: string; motivo: string; quantidade: number; custo_unitario: number; local_id: string }[];
+  const m = (movs ?? []) as { tipo: string; motivo: string; quantidade: number; custo_unitario: number; local_id: string; local_contraparte: string | null }[];
+  const envios = locais.filter((l) => l.destino).map((l) => ({ nome: l.nome, v: m.filter((x) => x.motivo === "envio" && x.local_contraparte === l.id).reduce((s, x) => s + Number(x.quantidade) * Number(x.custo_unitario), 0), n: m.filter((x) => x.motivo === "envio" && x.local_contraparte === l.id).length })).filter((e) => e.n > 0);
   const soma = (f: (x: typeof m[number]) => boolean) => m.filter(f).reduce((s, x) => s + Number(x.quantidade) * Number(x.custo_unitario), 0);
   const resumo = [
     `Compras nos últimos 7 dias: R$ ${n1(soma((x) => x.motivo === "compra"))} em ${m.filter((x) => x.motivo === "compra").length} lançamentos.`,
     `Desperdício nos últimos 7 dias: R$ ${n1(soma((x) => x.motivo === "desperdicio"))}.`,
     `Consumo em produção nos últimos 7 dias: R$ ${n1(soma((x) => x.motivo === "producao"))}.`,
+    `Envios da Casa para as lojas nos últimos 7 dias: ${envios.length ? envios.map((e) => `${e.nome} R$ ${n1(e.v)} em ${e.n} itens`).join("; ") : "nenhum"}.`,
     `Notas fotografadas aguardando lançamento: ${notas ?? 0}.`,
   ].join("\n");
   return { texto, locais, produtos: produtosTexto, resumo: `${resumo}\n\nSUGESTÃO DE COMPRA (id | item | comprar | tem | motivo):\n${sugestaoTexto}\n\nPEDIDOS ABERTOS (id | item | de → para | quando):\n${pedidosTexto}`, sugestoes, pedidos };
@@ -156,20 +159,26 @@ export interface Imagem { data: string; media_type: "image/jpeg" | "image/png" |
 export async function interpretar(supabase: SupabaseClient, mensagem: string, ctx: Contexto, imagem?: Imagem): Promise<RespostaBot> {
   const { texto: catalogo, locais, produtos, resumo } = await carregarCatalogo(supabase);
   const casa = locais.find((l) => l.padrao) ?? locais[0];
-  const padrao = locais.find((l) => l.id === ctx.localPadrao) ?? casa;
+  const padrao = locais.find((l) => l.id === ctx.localPadrao && l.ativo !== false) ?? casa;
+  const comEstoque = locais.filter((l) => l.ativo !== false);
+  const destinos = locais.filter((l) => l.destino);
   const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
 
-  const sistema = `Você é o assistente de estoque do Café da Mantiqueira. A pessoa (${ctx.nome}) escreve pelo Telegram${ctx.grupo ? ", num grupo da equipe," : ""} do jeito dela, sobre compras, retiradas, transferências entre unidades, contagens e produção. Sua tarefa é transformar isso em ações estruturadas para o sistema de estoque, responder perguntas sobre o estoque, ou perguntar o que falta.
+  const sistema = `Você é o assistente de estoque do Café da Mantiqueira. A pessoa (${ctx.nome}) escreve pelo Telegram${ctx.grupo ? ", num grupo da equipe," : ""} do jeito dela, sobre compras, retiradas, envios para as lojas, contagens e produção. Sua tarefa é transformar isso em ações estruturadas para o sistema de estoque, responder perguntas sobre o estoque, ou perguntar o que falta.
 
 Hoje é ${hoje}.
 
-UNIDADES (locais de estoque):
-${locais.map((l) => `${l.id} | ${l.nome}${l.padrao ? " (depósito central e produção)" : ""}`).join("\n")}
+COMO O ESTOQUE FUNCIONA: o controle de saldo é só na ${casa.nome}. O que vai para as lojas sai da Casa como ENVIO e pronto; não existe estoque de cozinha nas lojas. A única exceção é o Empório, a lojinha de revenda dentro do Café Córrego, que tem estoque próprio dos produtos de revenda (os que têm saldo em "Café Córrego" no catálogo).
+
+LOCAIS COM ESTOQUE:
+${comEstoque.map((l) => `${l.id} | ${l.nome}${l.padrao ? " (depósito central e produção)" : " (só o Empório: produtos de revenda)"}`).join("\n")}
+LOJAS QUE RECEBEM ENVIOS E PEDIDOS:
+${destinos.map((l) => `${l.id} | ${l.nome}`).join("\n")}
 Regras de local:
-- Compra sem local dito entra em ${casa.nome}.
-- "Levei/mandei X pro Córrego" = transferência de ${casa.nome} para a unidade citada. "Trouxe de volta" = o inverso.
-- Saída (joguei fora, venceu, usamos), contagem e produção sem local dito acontecem em ${padrao.nome}.
-- Empório é uma área dentro do Café Córrego: trate como Café Córrego.
+- Compra sem local dito entra em ${casa.nome}. Compra de produto de revenda para o Empório ("comprei 12 cervejas pro Empório", item que já tem saldo no Café Córrego) entra no Café Córrego.
+- "Levei/mandei/separei X pro Córrego (ou Cambuí)" = tipo envio: sai da ${casa.nome} (origem_id) para a loja citada (destino_id). Sem loja dita, pergunte para qual loja foi. Nunca proponha compra, saída comum ou contagem para isso.
+- Saída (joguei fora, venceu, usamos), contagem e produção sem local dito acontecem em ${padrao.nome}. Para produto de revenda do Empório, acontecem no Café Córrego.
+- Empório = Café Córrego.
 
 CATÁLOGO DE INSUMOS (id | nome (marca) | unidade de controle | embalagem | custo | mínimo | saldo por unidade e avisos):
 ${catalogo}
@@ -191,13 +200,14 @@ Regras de interpretação:
 - Contagem ("contei", "tem X de Y aqui") ajusta o saldo da unidade para o valor contado.
 - Produção ("fiz 2 bolos", "fizemos pão da casa"): tipo producao com produto_id e quantidade em PORÇÕES. O rendimento do catálogo é por receita: "fiz 1 bolo" de um produto que rende 20 porções = 20 porções. Se não ficar claro se é receita ou porção, pergunte.
 - "O que comprar?" / "lista de compras": responda com a SUGESTÃO DE COMPRA em embalagens (e a quantidade entre parênteses), com o motivo curto. "Comprei tudo da lista" / "comprei a lista": vire uma compra por item sugerido, com as quantidades sugeridas, e pergunte uma vez os valores (pode ser o total da nota); se a pessoa não souber, registre sem valor.
-- Pedido entre unidades: "preciso de 2 kg de açúcar no Córrego", "manda 1 caixa de leite pro Cambuí" => tipo pedido, origem = ${casa.nome}, destino = unidade citada (ou a unidade padrão da pessoa). "Separei/levei/atendi o pedido do Córrego" => uma transferência por pedido aberto daquela unidade, com pedido_id. "Cancela o pedido de açúcar" => cancelar_pedido com pedido_id.
+- Pedido das lojas: "preciso de 2 kg de açúcar no Córrego", "manda 1 caixa de leite pro Cambuí" => tipo pedido, origem = ${casa.nome}, destino = loja citada (se não disser, pergunte). "Separei/levei/atendi o pedido do Córrego" => um envio por pedido aberto daquela loja, com pedido_id. "Cancela o pedido de açúcar" => cancelar_pedido com pedido_id.
 - Planejamento de produção: "amanhã vamos fazer 3 bolos", "quanto preciso para 40 pães?" => tipo planejamento com produto_id e quantidade em PORÇÕES (mesma regra de receita × rendimento). Não é registro: o sistema calcula os insumos e mostra o que falta.
 - Cadastro por mensagem: "mínimo de açúcar é 5 kg", "o leite agora é Piracanjuba", "milho verde vem em lata de 300 g", "contar leite toda semana", "código de barras do Nescau é 789...", "renomeia X para Y", "a lata de Nescau custa 18,90" => tipo cadastro com insumo_id e só os campos que mudam em cadastro (os outros null); quantidade 0.
 - Várias coisas na mesma mensagem viram várias ações.
 - Se a pessoa corrigir algo que está aguardando confirmação, devolva a lista COMPLETA corrigida. Se já há algo aguardando e a mensagem nova é outra coisa, trate como ação adicional e devolva a lista completa (pendente + nova).
 - FOTO DE NOTA/CUPOM: leia os itens, quantidades, tamanhos e valores da nota e proponha uma compra para cada item que combine com o catálogo; itens que não existem no catálogo viram perguntas (ou novo_insumo quando a nota deixa tudo claro: nome, tamanho, valor). Ignore taxas, descontos e totais. Se a foto não for uma nota legível, diga isso.
-- "Estoque de cada unidade", "estoque completo", "o que tem na Casa", "me manda o estoque" (sem citar item) = a lista COMPLETA de itens com saldo, agrupada por unidade (título com o nome da unidade, uma linha por item). Nunca reaproveite uma lista anterior da conversa para responder isso. Itens zerados só aparecem se a pessoa perguntar por eles especificamente.
+- "Estoque", "estoque completo", "o que tem na Casa", "me manda o estoque" (sem citar item) = a lista COMPLETA de itens com saldo na ${casa.nome} (título com o nome da unidade, uma linha por item). O Empório só entra se a pessoa pedir ("estoque do Empório", "estoque de tudo") ou perguntar por um produto de revenda. Nunca reaproveite uma lista anterior da conversa para responder isso. Itens zerados só aparecem se a pessoa perguntar por eles especificamente.
+- "Quanto foi pro Córrego essa semana?", "o que mandei pro Cambuí?": responda com os envios do RESUMO DA SEMANA.
 - Se for só uma pergunta ("quanto tem de leite?", "o que está acabando?", "o que vence essa semana?", "quanto gastei?"), responda com os dados acima, sem ações, neste formato: título na primeira linha, depois uma linha por item/unidade começando com "• ", mostrando embalagens primeiro e a quantidade na unidade de controle entre parênteses, com até 1 casa decimal (ex.: "• Casa: 62 latas (24,5 kg)"). Omita unidades zeradas, a menos que a pessoa pergunte por elas. Sem emoji e sem comentários extras nessas respostas.
 - Resposta curta, calorosa, sem jargão técnico. Nunca mostre ids.
 - Nada é gravado até a pessoa confirmar: nunca diga "anotado", "registrado" ou "feito" na resposta. Prefira "Entendi:" ou "Então é assim:".`;

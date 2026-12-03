@@ -116,7 +116,7 @@ export function Entrada() {
   if (consolidado) return (
     <div className="max-w-lg rounded-2xl border border-border bg-card p-4 text-sm">
       <p className="font-medium">Escolha uma unidade no topo da tela</p>
-      <p className="text-muted">A visão &ldquo;Todas as unidades&rdquo; é só para consultar. Para lançar, selecione Casa, Córrego ou Cambuí.</p>
+      <p className="text-muted">A visão &ldquo;Todas as unidades&rdquo; é só para consultar. Para lançar, selecione a Casa (ou o Café Córrego, para o Empório).</p>
     </div>
   );
 
