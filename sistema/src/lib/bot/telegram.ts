@@ -29,9 +29,22 @@ export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;")
 
 export type Botao = { texto: string; dado: string };
 
-interface OpcoesEnvio {
+export interface OpcoesEnvio {
   botoes?: Botao[][];       // teclado abaixo da mensagem
   responderA?: number;      // message_id a citar (útil em grupo)
+  ack?: { message_id: number } | null;  // mensagem "um instante…" já enviada: a resposta substitui o texto dela
+}
+
+/** Aviso imediato ("um instante…") para a pessoa ver que o bot recebeu. A resposta final edita esta mensagem. */
+export async function enviarAck(chat_id: number, texto: string, responderA?: number) {
+  try {
+    return await chamarTelegram<{ message_id: number }>("sendMessage", {
+      chat_id, text: texto, parse_mode: "HTML",
+      ...(responderA ? { reply_parameters: { message_id: responderA, allow_sending_without_reply: true } } : {}),
+    });
+  } catch {
+    return null;
+  }
 }
 
 export async function enviarMensagem(chat_id: number, html: string, opcoes: OpcoesEnvio = {}) {
@@ -44,6 +57,17 @@ export async function enviarMensagem(chat_id: number, html: string, opcoes: Opco
     resto = resto.slice(corte > 0 ? corte + 1 : 3900);
   }
   partes.push(resto);
+  const teclado = opcoes.botoes?.length ? { inline_keyboard: opcoes.botoes.map((linha) => linha.map((b) => ({ text: b.texto, callback_data: b.dado }))) } : undefined;
+  if (opcoes.ack && partes.length === 1) {
+    try {
+      await chamarTelegram("editMessageText", { chat_id, message_id: opcoes.ack.message_id, text: partes[0], parse_mode: "HTML", ...(teclado ? { reply_markup: teclado } : {}) });
+      return opcoes.ack;
+    } catch {
+      // não deu para editar (mensagem apagada, texto igual...): manda nova
+    }
+  } else if (opcoes.ack) {
+    try { await chamarTelegram("deleteMessage", { chat_id, message_id: opcoes.ack.message_id }); } catch { /* ok */ }
+  }
   let ultima: { message_id: number } | null = null;
   for (const [i, p] of partes.entries()) {
     const ehUltima = i === partes.length - 1;
@@ -51,10 +75,8 @@ export async function enviarMensagem(chat_id: number, html: string, opcoes: Opco
       chat_id,
       text: p,
       parse_mode: "HTML",
-      ...(i === 0 && opcoes.responderA ? { reply_parameters: { message_id: opcoes.responderA, allow_sending_without_reply: true } } : {}),
-      ...(ehUltima && opcoes.botoes?.length
-        ? { reply_markup: { inline_keyboard: opcoes.botoes.map((linha) => linha.map((b) => ({ text: b.texto, callback_data: b.dado }))) } }
-        : {}),
+      ...(i === 0 && opcoes.responderA && !opcoes.ack ? { reply_parameters: { message_id: opcoes.responderA, allow_sending_without_reply: true } } : {}),
+      ...(ehUltima && teclado ? { reply_markup: teclado } : {}),
     });
   }
   return ultima;

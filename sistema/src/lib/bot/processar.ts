@@ -4,8 +4,8 @@ import { brl, qtd } from "@/lib/tipos";
 import { interpretar, carregarLocais, type AcaoBot, type Imagem } from "./interpretar";
 import { transcrever, transcricaoConfigurada } from "./transcrever";
 import {
-  baixarArquivo, enviarMensagem, esc, mostrarDigitando, nomeDe, removerBotoes, responderClique,
-  type Botao, type CallbackTelegram, type MensagemTelegram, type UpdateTelegram,
+  baixarArquivo, enviarAck, enviarMensagem, esc, mostrarDigitando, nomeDe, removerBotoes, responderClique,
+  type Botao, type CallbackTelegram, type MensagemTelegram, type OpcoesEnvio, type UpdateTelegram,
 } from "./telegram";
 
 interface Usuario { chat_id: number; nome_telegram: string; perfil_id: string | null; local_padrao: string | null }
@@ -60,34 +60,42 @@ export async function processarUpdate(update: UpdateTelegram) {
     return;
   }
 
+  const env: OpcoesEnvio = { responderA, ack: null };
   try {
-    if (msg.photo?.length) return await tratarFoto(supabase, u, conversa, msg, nome, grupo);
+    if (msg.photo?.length) {
+      env.ack = await enviarAck(chat_id, "🔍 Lendo a nota, um instante…", responderA);
+      return await tratarFoto(supabase, u, conversa, msg, nome, grupo, env);
+    }
 
     let texto = (msg.text ?? "").trim();
     let prefixo = "";
     if (msg.voice || msg.audio) {
       if (!transcricaoConfigurada()) {
-        await enviarMensagem(chat_id, "Ainda não consigo ouvir áudio: falta configurar a transcrição no sistema. Pode me escrever?", { responderA });
+        await enviarMensagem(chat_id, "Ainda não consigo ouvir áudio: falta configurar a transcrição no sistema. Pode me escrever?", env);
         return;
       }
-      await mostrarDigitando(chat_id);
+      env.ack = await enviarAck(chat_id, "🎧 Ouvindo o áudio, um instante…", responderA);
       const a = (msg.voice ?? msg.audio)!;
       const { bytes } = await baixarArquivo(a.file_id);
       texto = await transcrever(bytes, a.mime_type ?? "audio/ogg");
       if (!texto) {
-        await enviarMensagem(chat_id, "Não entendi o áudio, ficou mudo para mim. Pode repetir?", { responderA });
+        await enviarMensagem(chat_id, "Não entendi o áudio, ficou mudo para mim. Pode repetir?", env);
         return;
       }
       prefixo = `🎤 <i>${esc(texto)}</i>\n\n`;
     }
     texto = texto.replace(/@\w+bot\b/gi, "").trim(); // menção ao bot em grupo
     if (!texto) return;
-    if (/^\/(start|ajuda|help)/i.test(texto)) return void (await enviarMensagem(chat_id, AJUDA, { responderA }));
+    if (/^\/(start|ajuda|help)/i.test(texto)) return void (await enviarMensagem(chat_id, AJUDA, env));
 
-    if (conversa.pendente && SIM.test(texto)) return await confirmar(supabase, conversa, texto, chat_id, responderA);
-    if (conversa.pendente && NAO.test(texto)) return await cancelar(supabase, conversa, texto, chat_id, responderA);
-    if (!conversa.pendente && DESFAZ.test(texto) && texto.length < 60) return await proporDesfazer(supabase, conversa, texto, chat_id, responderA);
+    if (conversa.pendente && SIM.test(texto)) {
+      env.ack = env.ack ?? (await enviarAck(chat_id, "⏳ Registrando…", responderA));
+      return await confirmar(supabase, conversa, texto, chat_id, env);
+    }
+    if (conversa.pendente && NAO.test(texto)) return await cancelar(supabase, conversa, texto, chat_id, env);
+    if (!conversa.pendente && DESFAZ.test(texto) && texto.length < 60) return await proporDesfazer(supabase, conversa, texto, chat_id, env);
 
+    env.ack = env.ack ?? (await enviarAck(chat_id, "⏳ Um instante, deixa eu ver…", responderA));
     await mostrarDigitando(chat_id);
     const r = await interpretar(supabase, texto, {
       nome: nome || u.nome_telegram,
@@ -96,11 +104,11 @@ export async function processarUpdate(update: UpdateTelegram) {
       historico: conversa.historico.map(({ papel, texto }) => ({ papel, texto })),
       grupo,
     });
-    await responderProposta(supabase, u, conversa, remetente, texto, r, prefixo, chat_id, responderA);
+    await responderProposta(supabase, u, conversa, remetente, texto, r, prefixo, chat_id, env);
   } catch (e) {
     console.error("bot telegram", e);
     const m = e instanceof Error ? e.message : String(e);
-    await enviarMensagem(chat_id, `Ops, deu um problema aqui do meu lado e não registrei nada. Tenta de novo daqui a pouco.\n<i>${esc(m).slice(0, 300)}</i>`, { responderA });
+    await enviarMensagem(chat_id, `Ops, deu um problema aqui do meu lado e não registrei nada. Tenta de novo daqui a pouco.\n<i>${esc(m).slice(0, 300)}</i>`, env);
   }
 }
 
@@ -129,68 +137,69 @@ async function processarClique(cq: CallbackTelegram, update_id: number) {
   if (!u.perfil_id) return void (await responderClique(cq.id, "Você ainda não foi liberado para registrar."));
   await responderClique(cq.id);
   if (cq.message) await removerBotoes(chat_id, cq.message.message_id);
+  const env: OpcoesEnvio = { ack: null };
   try {
-    if (cq.data === "desfazer") return await desfazer(supabase, conversa, chat_id);
+    if (cq.data === "desfazer") { env.ack = await enviarAck(chat_id, "⏳ Desfazendo…"); return await desfazer(supabase, conversa, chat_id, env); }
     if (cq.data === "manter") return void (await enviarMensagem(chat_id, "Beleza, deixei como estava."));
     if (!conversa.pendente) return void (await enviarMensagem(chat_id, "Esse pedido já foi resolvido."));
-    if (cq.data === "compra_faltas") return await mostrarCompraDoPlano(supabase, conversa, chat_id);
-    if (cq.data === "sim") return await confirmar(supabase, conversa, "sim", chat_id);
-    if (cq.data === "nao") return await cancelar(supabase, conversa, "não", chat_id);
+    if (cq.data === "compra_faltas") return await mostrarCompraDoPlano(supabase, conversa, chat_id, env);
+    if (cq.data === "sim") { env.ack = await enviarAck(chat_id, "⏳ Registrando…"); return await confirmar(supabase, conversa, "sim", chat_id, env); }
+    if (cq.data === "nao") return await cancelar(supabase, conversa, "não", chat_id, env);
   } catch (e) {
     const m = e instanceof Error ? e.message : String(e);
-    await enviarMensagem(chat_id, `Ops, deu um problema: <i>${esc(m).slice(0, 300)}</i>`);
+    await enviarMensagem(chat_id, `Ops, deu um problema: <i>${esc(m).slice(0, 300)}</i>`, env);
   }
 }
 
-async function confirmar(supabase: SupabaseClient, conversa: Conversa, texto: string, chat_id: number, responderA?: number) {
-  if (conversa.pendente?.rascunho) return await mostrarCompraDoPlano(supabase, conversa, chat_id, responderA); // dupla confirmação do planejamento
+async function confirmar(supabase: SupabaseClient, conversa: Conversa, texto: string, chat_id: number, env: OpcoesEnvio = {}) {
+  if (conversa.pendente?.rascunho) return await mostrarCompraDoPlano(supabase, conversa, chat_id, env); // dupla confirmação do planejamento
   try {
     const { texto: resumo, em } = await aplicar(supabase, conversa.pendente!);
     const ultimo: UltimoRegistro | null = em ? { em, perfil_id: conversa.pendente!.perfil_id, autor: conversa.pendente!.autor, resumo } : conversa.ultimo_registro;
     await salvarConversa(supabase, chat_id, null, [...conversa.historico, h("usuario", texto), h("bot", resumo)], ultimo);
-    await enviarMensagem(chat_id, resumo + (em ? `\n\n<i>Errou algo? Mande "desfaz".</i>` : ""), { responderA });
+    await enviarMensagem(chat_id, resumo + (em ? `\n\n<i>Errou algo? Mande "desfaz".</i>` : ""), env);
   } catch (e) {
     const m = e instanceof Error ? e.message : String(e);
-    await enviarMensagem(chat_id, `Não consegui registrar: <i>${esc(m).slice(0, 300)}</i>\nO pedido continua aqui; pode tentar de novo ou cancelar.`, { responderA, botoes: BOTOES_CONFIRMAR });
+    await enviarMensagem(chat_id, `Não consegui registrar: <i>${esc(m).slice(0, 300)}</i>\nO pedido continua aqui; pode tentar de novo ou cancelar.`, { ...env, botoes: BOTOES_CONFIRMAR });
   }
 }
 
-async function cancelar(supabase: SupabaseClient, conversa: Conversa, texto: string, chat_id: number, responderA?: number) {
+async function cancelar(supabase: SupabaseClient, conversa: Conversa, texto: string, chat_id: number, env: OpcoesEnvio = {}) {
   await salvarConversa(supabase, chat_id, null, [...conversa.historico, h("usuario", texto), h("bot", "Cancelado.")]);
-  await enviarMensagem(chat_id, "Tudo bem, não registrei nada. Se quiser, me escreve de novo como foi.", { responderA });
+  await enviarMensagem(chat_id, "Tudo bem, não registrei nada. Se quiser, me escreve de novo como foi.", env);
 }
 
 // ---------- Desfazer ----------
-async function proporDesfazer(supabase: SupabaseClient, conversa: Conversa, texto: string, chat_id: number, responderA?: number) {
+async function proporDesfazer(supabase: SupabaseClient, conversa: Conversa, texto: string, chat_id: number, env: OpcoesEnvio = {}) {
   const ur = conversa.ultimo_registro;
-  if (!ur) return void (await enviarMensagem(chat_id, "Não tenho nenhum lançamento recente desta conversa para desfazer.", { responderA }));
+  if (!ur) return void (await enviarMensagem(chat_id, "Não tenho nenhum lançamento recente desta conversa para desfazer.", env));
   const em = new Date(ur.em);
   const { data: movs } = await supabase.from("movimentos").select("tipo, motivo, quantidade, insumos(nome, unidade)")
     .eq("criado_por", ur.perfil_id).gte("criado_em", new Date(em.getTime() - 2000).toISOString()).lte("criado_em", new Date(em.getTime() + 2000).toISOString());
   type Mv = { tipo: string; motivo: string; quantidade: number; insumos: { nome: string; unidade: string } | null };
   const lista = ((movs ?? []) as unknown as Mv[]).map((m) => `• ${m.tipo === "entrada" ? "entrada" : "saída"} de ${esc(m.insumos?.nome ?? "?")}: ${qtd(Number(m.quantidade), m.insumos?.unidade)} (${m.motivo.replace(/_/g, " ")})`);
-  if (!lista.length) return void (await enviarMensagem(chat_id, "O último lançamento já não existe mais (talvez já tenha sido desfeito).", { responderA }));
+  if (!lista.length) return void (await enviarMensagem(chat_id, "O último lançamento já não existe mais (talvez já tenha sido desfeito).", env));
   await salvarConversa(supabase, chat_id, conversa.pendente, [...conversa.historico, h("usuario", texto), h("bot", "Propus desfazer o último lançamento.")], ur);
   await enviarMensagem(chat_id, `Vou desfazer isto, feito ${new Date(ur.em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}:\n${lista.join("\n")}\n\nConfirma?`, {
-    responderA, botoes: [[{ texto: "↩️ Desfazer", dado: "desfazer" }, { texto: "Deixar como está", dado: "manter" }]],
+    ...env, botoes: [[{ texto: "↩️ Desfazer", dado: "desfazer" }, { texto: "Deixar como está", dado: "manter" }]],
   });
 }
 
-async function desfazer(supabase: SupabaseClient, conversa: Conversa, chat_id: number) {
+async function desfazer(supabase: SupabaseClient, conversa: Conversa, chat_id: number, env: OpcoesEnvio = {}) {
   const ur = conversa.ultimo_registro;
-  if (!ur) return void (await enviarMensagem(chat_id, "Não há nada para desfazer."));
+  if (!ur) return void (await enviarMensagem(chat_id, "Não há nada para desfazer.", env));
   const { data, error } = await supabase.rpc("bot_desfazer", { p_usuario: ur.perfil_id, p_em: ur.em });
   if (error) throw new Error(error.message);
   const itens = data as { insumo: string; tipo: string; quantidade: number; unidade: string }[];
   const texto = itens.length ? `↩️ Desfeito:\n${itens.map((i) => `• ${esc(i.insumo)}: ${qtd(Number(i.quantidade), i.unidade)} (${i.tipo})`).join("\n")}` : "Não havia mais nada para desfazer.";
   await salvarConversa(supabase, chat_id, conversa.pendente, [...conversa.historico, h("bot", texto)], null);
-  await enviarMensagem(chat_id, texto);
+  await enviarMensagem(chat_id, texto, env);
 }
 
 // ---------- Propostas ----------
 async function responderProposta(
   supabase: SupabaseClient, u: Usuario, conversa: Conversa, remetente: number, textoUsuario: string,
-  r: Awaited<ReturnType<typeof interpretar>>, prefixo: string, chat_id: number, responderA?: number, nota?: { id: string; foto: string },
+  r: Awaited<ReturnType<typeof interpretar>>, prefixo: string, chat_id: number, env: OpcoesEnvio = {}, nota?: { id: string; foto: string },
 ) {
   const base = { autor: remetente, perfil_id: u.perfil_id!, nota_id: nota?.id ?? conversa.pendente?.nota_id, nota_foto: nota?.foto ?? conversa.pendente?.nota_foto };
 
@@ -207,7 +216,7 @@ async function responderProposta(
       saida += "\n\nSe quiser, eu monto a compra do que falta para você conferir e ajustar antes de registrar.";
     }
     await salvarConversa(supabase, chat_id, pendente, [...conversa.historico, h("usuario", textoUsuario), h("bot", `${r.resposta}\n${texto.replace(/<[^>]+>/g, "")}`)]);
-    await enviarMensagem(chat_id, saida, { responderA, botoes });
+    await enviarMensagem(chat_id, saida, { ...env, botoes });
     return;
   }
 
@@ -226,7 +235,7 @@ async function responderProposta(
   }
   const registroBot = r.resposta + (pendente && pendente !== conversa.pendente ? `\n[ações propostas: ${JSON.stringify(pendente.acoes)}]` : "");
   await salvarConversa(supabase, chat_id, pendente, [...conversa.historico, h("usuario", textoUsuario), h("bot", registroBot)]);
-  await enviarMensagem(chat_id, saida, { responderA, botoes });
+  await enviarMensagem(chat_id, saida, { ...env, botoes });
 }
 
 /** Soma a necessidade de insumos dos produtos planejados e compara com o saldo da unidade. */
@@ -270,11 +279,11 @@ async function calcularPlano(supabase: SupabaseClient, u: Usuario, planos: AcaoB
 }
 
 /** Segunda etapa do planejamento: mostra a compra montada para conferir/editar e registrar. */
-async function mostrarCompraDoPlano(supabase: SupabaseClient, conversa: Conversa, chat_id: number, responderA?: number) {
+async function mostrarCompraDoPlano(supabase: SupabaseClient, conversa: Conversa, chat_id: number, env: OpcoesEnvio = {}) {
   const p = conversa.pendente!;
   const pendente: Pendente = { ...p, rascunho: false };
   await salvarConversa(supabase, chat_id, pendente, [...conversa.historico, h("bot", `Compra montada a partir do planejamento.\n[ações propostas: ${JSON.stringify(pendente.acoes)}]`)]);
-  await enviarMensagem(chat_id, `Compra do que falta (sem valores por enquanto; se souber, me diga os preços):\n\n${await resumirAcoes(supabase, pendente.acoes)}\n\nConfira as quantidades. Pode me corrigir por mensagem ("tira o fermento", "farinha só 2 kg") ou registrar.`, { responderA, botoes: BOTOES_CONFIRMAR });
+  await enviarMensagem(chat_id, `Compra do que falta (sem valores por enquanto; se souber, me diga os preços):\n\n${await resumirAcoes(supabase, pendente.acoes)}\n\nConfira as quantidades. Pode me corrigir por mensagem ("tira o fermento", "farinha só 2 kg") ou registrar.`, { ...env, botoes: BOTOES_CONFIRMAR });
 }
 
 const h = (papel: "usuario" | "bot", texto: string) => ({ papel, texto, em: new Date().toISOString() });
@@ -399,9 +408,8 @@ async function aplicar(supabase: SupabaseClient, p: Pendente): Promise<{ texto: 
 }
 
 /** Foto: guarda na Caixa de notas e tenta ler os itens para propor a compra. */
-async function tratarFoto(supabase: SupabaseClient, u: Usuario, conversa: Conversa, msg: MensagemTelegram, nome: string, grupo: boolean) {
+async function tratarFoto(supabase: SupabaseClient, u: Usuario, conversa: Conversa, msg: MensagemTelegram, nome: string, grupo: boolean, env: OpcoesEnvio = {}) {
   const chat_id = msg.chat.id;
-  const responderA = grupo ? msg.message_id : undefined;
   await mostrarDigitando(chat_id);
   const maior = msg.photo![msg.photo!.length - 1];
   const { bytes, caminho } = await baixarArquivo(maior.file_id);
@@ -428,5 +436,5 @@ async function tratarFoto(supabase: SupabaseClient, u: Usuario, conversa: Conver
   }, { data: Buffer.from(bytes).toString("base64"), media_type });
 
   const prefixo = `📸 Foto guardada na <b>Caixa de notas</b>.\n\n`;
-  await responderProposta(supabase, u, conversa, msg.from?.id ?? chat_id, `[foto da nota]${legenda ? " " + legenda : ""}`, r, prefixo, chat_id, responderA, { id: nota.id, foto: destino });
+  await responderProposta(supabase, u, conversa, msg.from?.id ?? chat_id, `[foto da nota]${legenda ? " " + legenda : ""}`, r, prefixo, chat_id, env, { id: nota.id, foto: destino });
 }
