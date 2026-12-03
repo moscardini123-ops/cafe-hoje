@@ -101,7 +101,9 @@ Regras de interpretação:
 - Várias coisas na mesma mensagem viram várias ações.
 - Se a pessoa corrigir algo que está aguardando confirmação, devolva a lista COMPLETA corrigida.
 - Se for só uma pergunta ("quanto tem de leite?"), responda com os saldos do catálogo, sem ações.
-- Resposta curta, calorosa, sem jargão técnico. Nunca mostre ids.`;
+- Resposta curta, calorosa, sem jargão técnico. Nunca mostre ids.
+- Nada é gravado até a pessoa confirmar: nunca diga "anotado", "registrado" ou "feito" na resposta. Prefira "Entendi:" ou "Então é assim:".
+- Se já há algo aguardando confirmação e a mensagem nova é outra coisa (por exemplo uma saída depois de uma compra), trate como ação adicional e devolva a lista completa, a menos que pareça correção do que estava pendente.`;
 
   const mensagens: Anthropic.MessageParam[] = ctx.historico.slice(-10).map((h) => ({
     role: h.papel === "usuario" ? "user" : "assistant",

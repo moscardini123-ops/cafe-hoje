@@ -82,7 +82,9 @@ export async function processarUpdate(update: UpdateTelegram) {
       pendente = { acoes: r.acoes };
     } else if (r.perguntas.length) {
       saida += "\n\n" + r.perguntas.map((p) => `• ${esc(p)}`).join("\n");
-      if (r.acoes.length) pendente = { acoes: r.acoes }; // mantém o que já entendeu para a próxima resposta
+      pendente = r.acoes.length ? { acoes: r.acoes } : conversa.pendente; // guarda o que já entendeu até a pessoa responder
+    } else {
+      pendente = conversa.pendente; // foi só uma pergunta/conversa: a proposta anterior continua valendo
     }
     await salvarConversa(supabase, chat_id, pendente, [...conversa.historico, h("usuario", texto), h("bot", r.resposta + (pendente ? `\n[ações propostas: ${JSON.stringify(pendente.acoes)}]` : ""))]);
     await enviarMensagem(chat_id, saida);
