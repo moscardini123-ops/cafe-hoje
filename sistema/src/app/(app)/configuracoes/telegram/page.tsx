@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { criarClienteServidor } from "@/lib/supabase/server";
 import { chamarTelegram } from "@/lib/bot/telegram";
 import { PAPEIS, type Papel } from "@/lib/tipos";
-import { liberarChat, registrarWebhook, removerChat } from "./acoes";
+import { liberarChat, registrarWebhook, removerChat, testarAvisos, testarLembrete } from "./acoes";
 
 export const metadata = { title: "Bot do Telegram" };
 
@@ -20,20 +20,26 @@ export default function PaginaTelegram() {
   );
 }
 
-interface ChatTelegram { chat_id: number; nome_telegram: string; perfil_id: string | null; local_padrao: string | null; ultimo_contato: string }
+interface ChatTelegram { chat_id: number; nome_telegram: string; perfil_id: string | null; local_padrao: string | null; ultimo_contato: string; avisos: boolean; lembrete_contagem: boolean }
+interface Grupo { chat_id: number; titulo: string; atualizado_em: string }
 
 async function Conteudo() {
   const supabase = await criarClienteServidor();
-  const [{ data: chats }, { data: perfis }, { data: locais }] = await Promise.all([
+  const [{ data: chats }, { data: perfis }, { data: locais }, { data: grupos }] = await Promise.all([
     supabase.from("telegram_usuarios").select("*").order("ultimo_contato", { ascending: false }),
     supabase.from("perfis").select("id, nome, papel").eq("ativo", true).order("nome"),
     supabase.from("locais").select("id, nome").eq("ativo", true).order("ordem"),
+    supabase.from("telegram_conversas").select("chat_id, titulo, atualizado_em").neq("tipo", "private").order("atualizado_em", { ascending: false }),
   ]);
 
   const variaveis = {
     TELEGRAM_BOT_TOKEN: !!process.env.TELEGRAM_BOT_TOKEN,
     ANTHROPIC_API_KEY: !!process.env.ANTHROPIC_API_KEY,
     SUPABASE_SECRET_KEY: !!process.env.SUPABASE_SECRET_KEY,
+  };
+  const opcionais = {
+    "GROQ_API_KEY ou OPENAI_API_KEY": { ok: !!(process.env.GROQ_API_KEY || process.env.OPENAI_API_KEY), para: "entender mensagens de áudio" },
+    CRON_SECRET: { ok: !!process.env.CRON_SECRET, para: "avisos diários e lembrete de contagem automáticos (qualquer senha longa inventada)" },
   };
   interface InfoWebhook { url?: string; pending_update_count?: number; last_error_message?: string; last_error_date?: number }
   let bot: { username?: string } | null = null;
@@ -57,6 +63,15 @@ async function Conteudo() {
               <span className={ok ? "text-success" : "text-danger"}>{ok ? "●" : "○"}</span>
               <code className="text-xs">{k}</code>
               <span className="text-muted">{ok ? "configurada na Vercel" : "falta configurar na Vercel (Settings → Environment Variables) e fazer novo deploy"}</span>
+            </li>
+          ))}
+        </ul>
+        <ul className="text-sm space-y-1 border-t border-border pt-2">
+          {Object.entries(opcionais).map(([k, v]) => (
+            <li key={k} className="flex items-center gap-2">
+              <span className={v.ok ? "text-success" : "text-muted"}>{v.ok ? "●" : "○"}</span>
+              <code className="text-xs">{k}</code>
+              <span className="text-muted">{v.ok ? "configurada" : "opcional"}: {v.para}</span>
             </li>
           ))}
         </ul>
@@ -101,6 +116,10 @@ async function Conteudo() {
                     {locais?.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
                   </select>
                 </label>
+                <div className="flex flex-col gap-1 text-xs text-muted sm:col-span-4">
+                  <label className="flex items-center gap-2"><input type="checkbox" name="avisos" defaultChecked={c.avisos} /> Recebe o resumo diário (vencidos, vencendo, abaixo do mínimo, notas pendentes)</label>
+                  <label className="flex items-center gap-2"><input type="checkbox" name="lembrete_contagem" defaultChecked={c.lembrete_contagem} /> Recebe o lembrete de contagem na segunda-feira</label>
+                </div>
                 <div className="flex gap-2">
                   <button className="botao-primario">Salvar</button>
                   <button className="botao-perigo" formAction={removerChat}>Remover</button>
@@ -111,9 +130,28 @@ async function Conteudo() {
         </ul>
       </section>
 
+      <section className="rounded-xl border border-border bg-card p-4 space-y-3">
+        <h2 className="font-semibold">3. Grupo da equipe</h2>
+        <p className="text-sm text-muted">Dá para usar o bot num grupo (você, sua mãe e o bot): cada registro entra em nome de quem escreveu e todo mundo acompanha. No @BotFather mande <code>/setprivacy</code>, escolha o bot e <b>Disable</b>, para ele ler as mensagens do grupo; depois crie o grupo e adicione o bot. Se o bot já estava no grupo, remova e adicione de novo.</p>
+        {!!grupos?.length && (
+          <ul className="text-sm">
+            {(grupos as Grupo[]).map((g) => <li key={g.chat_id}>• {g.titulo || "(grupo sem nome)"} <span className="text-xs text-muted">#{g.chat_id}</span></li>)}
+          </ul>
+        )}
+      </section>
+
+      <section className="rounded-xl border border-border bg-card p-4 space-y-3">
+        <h2 className="font-semibold">4. Avisos automáticos</h2>
+        <p className="text-sm text-muted">Todo dia às 8h o sistema manda para quem marcou acima um resumo com vencidos, vencendo em 7 dias, abaixo do mínimo e notas pendentes (só se houver algo). Na segunda vai também o lembrete de contagem. Precisa de <code>CRON_SECRET</code> na Vercel.</p>
+        <div className="flex flex-wrap gap-2">
+          <form action={testarAvisos}><button className="botao-secundario">Enviar resumo agora (teste)</button></form>
+          <form action={testarLembrete}><button className="botao-secundario">Enviar lembrete agora (teste)</button></form>
+        </div>
+      </section>
+
       <section className="rounded-xl border border-border bg-card p-4 space-y-2 text-sm">
         <h2 className="font-semibold">Como a pessoa usa</h2>
-        <p>Ela escreve do jeito dela: “Comprei 10 latas de Nescau 395 g, paguei 180”, “Levei 2 kg de açúcar pro Córrego”, “Joguei fora 1 litro de leite”, “Contei aqui 6 latas de milho”. O bot repete o que entendeu e ela responde <b>sim</b>. Foto da nota vai direto para a Caixa de notas.</p>
+        <p>Ela escreve ou manda áudio do jeito dela: “Comprei 10 latas de Nescau 395 g, paguei 180”, “Levei 2 kg de açúcar pro Córrego”, “Joguei fora 1 litro de leite”, “Contei aqui 6 latas de milho”, “Fiz 2 receitas de pão da casa”. O bot mostra o que entendeu e ela toca em <b>Registrar</b>. Foto da nota: o bot lê os itens, propõe a compra e guarda a foto na Caixa de notas. Perguntas como “o que está acabando?” ou “o que vence essa semana?” ele responde na hora.</p>
       </section>
     </>
   );

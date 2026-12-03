@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { criarClienteServidor } from "@/lib/supabase/server";
 import { chamarTelegram, segredoWebhook } from "@/lib/bot/telegram";
+import { rodarRotina } from "@/lib/bot/rotina";
 
 async function exigirGestor() {
   const supabase = await criarClienteServidor();
@@ -20,7 +21,9 @@ export async function liberarChat(formData: FormData) {
   const chat_id = Number(formData.get("chat_id"));
   const perfil_id = String(formData.get("perfil_id") || "") || null;
   const local_padrao = String(formData.get("local_padrao") || "") || null;
-  const { error } = await supabase.from("telegram_usuarios").update({ perfil_id, local_padrao }).eq("chat_id", chat_id);
+  const avisos = formData.get("avisos") === "on";
+  const lembrete_contagem = formData.get("lembrete_contagem") === "on";
+  const { error } = await supabase.from("telegram_usuarios").update({ perfil_id, local_padrao, avisos, lembrete_contagem }).eq("chat_id", chat_id);
   if (error) throw new Error(error.message);
   revalidatePath("/configuracoes/telegram");
 }
@@ -42,4 +45,14 @@ export async function registrarWebhook() {
     allowed_updates: ["message", "edited_message"],
   });
   revalidatePath("/configuracoes/telegram");
+}
+
+export async function testarAvisos() {
+  await exigirGestor();
+  await rodarRotina({ soAvisos: true });
+}
+
+export async function testarLembrete() {
+  await exigirGestor();
+  await rodarRotina({ soLembrete: true, forcarLembrete: true });
 }

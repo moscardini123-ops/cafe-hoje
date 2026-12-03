@@ -15,18 +15,19 @@ const NovoInsumo = z.object({
 });
 
 const Acao = z.object({
-  tipo: z.enum(["compra", "transferencia", "saida", "contagem"]),
-  insumo_id: z.string().nullable().describe("id do insumo no catálogo; null se não existe lá"),
+  tipo: z.enum(["compra", "transferencia", "saida", "contagem", "producao"]),
+  insumo_id: z.string().nullable().describe("id do insumo no catálogo; null se não existe lá ou se for produção"),
+  produto_id: z.string().nullable().describe("só em produção: id do produto com ficha técnica"),
   novo_insumo: NovoInsumo.nullable().describe("preencha só quando insumo_id for null e a pessoa confirmou/deixou claro que é um item novo"),
   insumo_texto: z.string().describe("como a pessoa chamou o item"),
-  quantidade: z.number().describe("quantidade na unidade de controle do insumo (kg, l, un...). 10 latas de 395 g => 3.95"),
-  como_contou: z.string().describe("como a pessoa falou, ex.: '10 latas de 395 g'"),
+  quantidade: z.number().describe("quantidade na unidade de controle do insumo (kg, l, un...). 10 latas de 395 g => 3.95. Em produção: número de porções"),
+  como_contou: z.string().describe("como a pessoa falou, ex.: '10 latas de 395 g' ou '2 receitas'"),
   custo_total: z.number().nullable().describe("total pago em reais nessa compra; null se não disse ou se não é compra"),
-  local_id: z.string().nullable().describe("unidade onde a compra entra, a saída ocorre ou a contagem foi feita"),
+  local_id: z.string().nullable().describe("unidade onde a compra entra, a saída/produção ocorre ou a contagem foi feita"),
   origem_id: z.string().nullable().describe("só em transferência"),
   destino_id: z.string().nullable().describe("só em transferência"),
   motivo: z.enum(MOTIVOS_BOT).nullable().describe("só em saída"),
-  validade: z.string().nullable().describe("AAAA-MM-DD, só se a pessoa disse"),
+  validade: z.string().nullable().describe("AAAA-MM-DD, só se a pessoa disse ou se está na nota"),
 });
 
 export const Resposta = z.object({
@@ -38,15 +39,28 @@ export type RespostaBot = z.infer<typeof Resposta>;
 export type AcaoBot = z.infer<typeof Acao>;
 
 interface LinhaCatalogo {
-  id: string; nome: string; marca: string; unidade: string; embalagem_qtd: number | null; embalagem_nome: string;
-  local_id: string; local_nome: string; saldo: number;
+  id: string; nome: string; marca: string; unidade: string; embalagem_qtd: number | null; embalagem_nome: string; estoque_minimo: number;
+  local_id: string; local_nome: string; saldo: number; proximo_vencimento: string | null; qtd_vencida: number; qtd_vencendo_7d: number; dias_cobertura: number | null; custo_medio: number;
 }
 export interface Local { id: string; nome: string; padrao: boolean }
+export interface Catalogo { texto: string; locais: Local[]; produtos: string; resumo: string }
 
-export async function carregarCatalogo(supabase: SupabaseClient) {
-  const [{ data: linhas }, { data: locais }] = await Promise.all([
-    supabase.from("v_estoque_local").select("id, nome, marca, unidade, embalagem_qtd, embalagem_nome, local_id, local_nome, saldo").eq("ativo", true).order("nome"),
-    supabase.from("locais").select("id, nome, padrao").eq("ativo", true).order("ordem"),
+const dataBR = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
+const n1 = (v: number) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+
+export async function carregarLocais(supabase: SupabaseClient): Promise<Local[]> {
+  const { data } = await supabase.from("locais").select("id, nome, padrao").eq("ativo", true).order("ordem");
+  return (data ?? []) as Local[];
+}
+
+export async function carregarCatalogo(supabase: SupabaseClient): Promise<Catalogo> {
+  const desde = new Date(Date.now() - 7 * 86400e3).toISOString();
+  const [{ data: linhas }, locais, { data: produtos }, { data: movs }, { count: notas }] = await Promise.all([
+    supabase.from("v_estoque_local").select("id, nome, marca, unidade, embalagem_qtd, embalagem_nome, estoque_minimo, local_id, local_nome, saldo, proximo_vencimento, qtd_vencida, qtd_vencendo_7d, dias_cobertura, custo_medio").eq("ativo", true).order("nome"),
+    carregarLocais(supabase),
+    supabase.from("v_fichas_custo").select("produto_id, nome, rendimento, preparo").eq("tem_ficha", true).order("nome"),
+    supabase.from("movimentos").select("tipo, motivo, quantidade, custo_unitario, local_id").gte("criado_em", desde),
+    supabase.from("notas_pendentes").select("id", { count: "exact", head: true }).is("processada_em", null),
   ]);
   const porInsumo = new Map<string, LinhaCatalogo[]>();
   for (const l of (linhas ?? []) as LinhaCatalogo[]) {
@@ -56,11 +70,32 @@ export async function carregarCatalogo(supabase: SupabaseClient) {
   }
   const texto = [...porInsumo.values()].map((ls) => {
     const i = ls[0];
-    const emb = i.embalagem_qtd ? ` | embalagem: ${i.embalagem_nome || "embalagem"} de ${i.embalagem_qtd} ${i.unidade}` : "";
-    const saldos = ls.filter((l) => Number(l.saldo) > 0).map((l) => `${l.local_nome} ${Number(l.saldo)}`).join(", ") || "zerado";
-    return `${i.id} | ${i.nome}${i.marca ? ` (${i.marca})` : ""} | ${i.unidade}${emb} | saldo: ${saldos}`;
+    const emb = i.embalagem_qtd ? ` | embalagem: ${i.embalagem_nome || "embalagem"} de ${n1(i.embalagem_qtd)} ${i.unidade}` : "";
+    const saldos = ls.filter((l) => Number(l.saldo) > 0).map((l) => {
+      const avisos: string[] = [];
+      if (Number(l.qtd_vencida) > 0) avisos.push(`${n1(l.qtd_vencida)} vencido`);
+      else if (Number(l.qtd_vencendo_7d) > 0 && l.proximo_vencimento) avisos.push(`${n1(l.qtd_vencendo_7d)} vence ${dataBR(l.proximo_vencimento)}`);
+      if (l.dias_cobertura != null && l.dias_cobertura <= 7) avisos.push(`dura ~${l.dias_cobertura} dias`);
+      return `${l.local_nome} ${n1(l.saldo)}${avisos.length ? ` (${avisos.join("; ")})` : ""}`;
+    }).join(", ") || "zerado";
+    const minimo = Number(i.estoque_minimo) > 0 ? ` | mínimo ${n1(i.estoque_minimo)}` : "";
+    const abaixo = Number(i.estoque_minimo) > 0 && ls.reduce((s, l) => s + Number(l.saldo), 0) < Number(i.estoque_minimo) ? " | ABAIXO DO MÍNIMO" : "";
+    const custo = Number(i.custo_medio) > 0 ? ` | custo R$ ${n1(i.custo_medio)}/${i.unidade}` : "";
+    return `${i.id} | ${i.nome}${i.marca ? ` (${i.marca})` : ""} | ${i.unidade}${emb}${custo}${minimo} | saldo: ${saldos}${abaixo}`;
   }).join("\n");
-  return { texto, locais: (locais ?? []) as Local[] };
+
+  const produtosTexto = ((produtos ?? []) as { produto_id: string; nome: string; rendimento: number; preparo: boolean }[])
+    .map((p) => `${p.produto_id} | ${p.nome}${p.preparo ? " (preparo da casa)" : ""} | rende ${n1(p.rendimento)} porções por receita`).join("\n");
+
+  const m = (movs ?? []) as { tipo: string; motivo: string; quantidade: number; custo_unitario: number; local_id: string }[];
+  const soma = (f: (x: typeof m[number]) => boolean) => m.filter(f).reduce((s, x) => s + Number(x.quantidade) * Number(x.custo_unitario), 0);
+  const resumo = [
+    `Compras nos últimos 7 dias: R$ ${n1(soma((x) => x.motivo === "compra"))} em ${m.filter((x) => x.motivo === "compra").length} lançamentos.`,
+    `Desperdício nos últimos 7 dias: R$ ${n1(soma((x) => x.motivo === "desperdicio"))}.`,
+    `Consumo em produção nos últimos 7 dias: R$ ${n1(soma((x) => x.motivo === "producao"))}.`,
+    `Notas fotografadas aguardando lançamento: ${notas ?? 0}.`,
+  ].join("\n");
+  return { texto, locais, produtos: produtosTexto, resumo };
 }
 
 export interface Contexto {
@@ -68,15 +103,17 @@ export interface Contexto {
   localPadrao: string | null;
   pendente: { acoes: AcaoBot[] } | null;
   historico: { papel: "usuario" | "bot"; texto: string }[];
+  grupo?: boolean;
 }
+export interface Imagem { data: string; media_type: "image/jpeg" | "image/png" | "image/webp" }
 
-export async function interpretar(supabase: SupabaseClient, mensagem: string, ctx: Contexto): Promise<RespostaBot> {
-  const { texto: catalogo, locais } = await carregarCatalogo(supabase);
+export async function interpretar(supabase: SupabaseClient, mensagem: string, ctx: Contexto, imagem?: Imagem): Promise<RespostaBot> {
+  const { texto: catalogo, locais, produtos, resumo } = await carregarCatalogo(supabase);
   const casa = locais.find((l) => l.padrao) ?? locais[0];
   const padrao = locais.find((l) => l.id === ctx.localPadrao) ?? casa;
   const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
 
-  const sistema = `Você é o assistente de estoque do Café da Mantiqueira. A pessoa (${ctx.nome}) escreve pelo Telegram, do jeito dela, sobre compras, retiradas, transferências entre unidades e contagens. Sua tarefa é transformar isso em ações estruturadas para o sistema de estoque, ou perguntar o que falta.
+  const sistema = `Você é o assistente de estoque do Café da Mantiqueira. A pessoa (${ctx.nome}) escreve pelo Telegram${ctx.grupo ? ", num grupo da equipe," : ""} do jeito dela, sobre compras, retiradas, transferências entre unidades, contagens e produção. Sua tarefa é transformar isso em ações estruturadas para o sistema de estoque, responder perguntas sobre o estoque, ou perguntar o que falta.
 
 Hoje é ${hoje}.
 
@@ -85,25 +122,34 @@ ${locais.map((l) => `${l.id} | ${l.nome}${l.padrao ? " (depósito central e prod
 Regras de local:
 - Compra sem local dito entra em ${casa.nome}.
 - "Levei/mandei X pro Córrego" = transferência de ${casa.nome} para a unidade citada. "Trouxe de volta" = o inverso.
-- Saída (joguei fora, venceu, usamos na produção) e contagem sem local dito acontecem em ${padrao.nome}.
+- Saída (joguei fora, venceu, usamos), contagem e produção sem local dito acontecem em ${padrao.nome}.
 - Empório é uma área dentro do Café Córrego: trate como Café Córrego.
 
-CATÁLOGO DE INSUMOS (id | nome (marca) | unidade de controle | embalagem | saldo por unidade):
+CATÁLOGO DE INSUMOS (id | nome (marca) | unidade de controle | embalagem | custo | mínimo | saldo por unidade e avisos):
 ${catalogo}
+
+PRODUTOS COM FICHA TÉCNICA (para produção; id | nome | rendimento):
+${produtos}
+
+RESUMO DA SEMANA:
+${resumo}
 
 Regras de interpretação:
 - Converta sempre para a unidade de controle do insumo. Use a embalagem do catálogo quando a pessoa falar em latas/pacotes/caixas. Se ela disser um tamanho diferente do catálogo, use o que ela disse.
 - "quantidade - produto - marca - tamanho" é o padrão da casa: "2x milho verde Caninha da Roça 300 g" => 2 latas de 0,3 kg = 0,6 kg.
 - custo_total é o valor TOTAL pago (o sistema divide pela quantidade). "paguei 30 cada" com 3 unidades => 90.
+- Compra sem valor: pergunte uma vez quanto pagou (pode ser o total). Se a pessoa disser que não sabe, que vê depois, ou mandar de novo sem o valor, registre sem valor.
+- Se a pessoa disser validade ("vence em março", "validade 10/05"), preencha validade; mês sem dia = último dia do mês.
 - Escolha o insumo pelo nome e marca mais próximos. Nescau e Toddy são insumos diferentes. Se houver ambiguidade real, pergunte em vez de chutar.
 - Se o item não existe no catálogo: pergunte se é item novo e qual a unidade/tamanho da embalagem, a menos que a mensagem já deixe tudo claro ou a pessoa já tenha confirmado na conversa; nesse caso preencha novo_insumo.
 - Contagem ("contei", "tem X de Y aqui") ajusta o saldo da unidade para o valor contado.
+- Produção ("fiz 2 bolos", "fizemos pão da casa"): tipo producao com produto_id e quantidade em PORÇÕES. O rendimento do catálogo é por receita: "fiz 1 bolo" de um produto que rende 20 porções = 20 porções. Se não ficar claro se é receita ou porção, pergunte.
 - Várias coisas na mesma mensagem viram várias ações.
-- Se a pessoa corrigir algo que está aguardando confirmação, devolva a lista COMPLETA corrigida.
-- Se for só uma pergunta ("quanto tem de leite?"), responda com os saldos do catálogo, sem ações, neste formato: nome do insumo na primeira linha, depois uma linha por unidade começando com "• ", mostrando embalagens primeiro e a quantidade na unidade de controle entre parênteses, com até 1 casa decimal (ex.: "• Casa: 62 latas (24,5 kg)"). Omita unidades zeradas, a menos que a pessoa pergunte por elas. Sem emoji e sem comentários extras nessas respostas.
+- Se a pessoa corrigir algo que está aguardando confirmação, devolva a lista COMPLETA corrigida. Se já há algo aguardando e a mensagem nova é outra coisa, trate como ação adicional e devolva a lista completa (pendente + nova).
+- FOTO DE NOTA/CUPOM: leia os itens, quantidades, tamanhos e valores da nota e proponha uma compra para cada item que combine com o catálogo; itens que não existem no catálogo viram perguntas (ou novo_insumo quando a nota deixa tudo claro: nome, tamanho, valor). Ignore taxas, descontos e totais. Se a foto não for uma nota legível, diga isso.
+- Se for só uma pergunta ("quanto tem de leite?", "o que está acabando?", "o que vence essa semana?", "quanto gastei?"), responda com os dados acima, sem ações, neste formato: título na primeira linha, depois uma linha por item/unidade começando com "• ", mostrando embalagens primeiro e a quantidade na unidade de controle entre parênteses, com até 1 casa decimal (ex.: "• Casa: 62 latas (24,5 kg)"). Omita unidades zeradas, a menos que a pessoa pergunte por elas. Sem emoji e sem comentários extras nessas respostas.
 - Resposta curta, calorosa, sem jargão técnico. Nunca mostre ids.
-- Nada é gravado até a pessoa confirmar: nunca diga "anotado", "registrado" ou "feito" na resposta. Prefira "Entendi:" ou "Então é assim:".
-- Se já há algo aguardando confirmação e a mensagem nova é outra coisa (por exemplo uma saída depois de uma compra), trate como ação adicional e devolva a lista completa, a menos que pareça correção do que estava pendente.`;
+- Nada é gravado até a pessoa confirmar: nunca diga "anotado", "registrado" ou "feito" na resposta. Prefira "Entendi:" ou "Então é assim:".`;
 
   const mensagens: Anthropic.MessageParam[] = ctx.historico.slice(-10).map((h) => ({
     role: h.papel === "usuario" ? "user" : "assistant",
@@ -112,12 +158,17 @@ Regras de interpretação:
   if (mensagens.length && mensagens[0].role === "assistant") mensagens.shift();
   let conteudo = mensagem;
   if (ctx.pendente) conteudo = `[Aguardando confirmação no sistema: ${JSON.stringify(ctx.pendente.acoes)}]\n\n${mensagem}`;
-  mensagens.push({ role: "user", content: conteudo });
+  mensagens.push({
+    role: "user",
+    content: imagem
+      ? [{ type: "image", source: { type: "base64", media_type: imagem.media_type, data: imagem.data } }, { type: "text", text: conteudo || "Foto da nota de compra." }]
+      : conteudo,
+  });
 
   const client = new Anthropic();
   const resposta = await client.messages.parse({
     model: "claude-opus-5-5",
-    max_tokens: 4000,
+    max_tokens: 6000,
     system: [{ type: "text", text: sistema, cache_control: { type: "ephemeral" } }],
     messages: mensagens,
     thinking: { type: "adaptive" },

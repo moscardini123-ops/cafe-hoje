@@ -27,7 +27,14 @@ export async function chamarTelegram<T = unknown>(metodo: string, corpo?: Record
 /** Escapa texto para o modo HTML do Telegram. */
 export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export async function enviarMensagem(chat_id: number, html: string) {
+export type Botao = { texto: string; dado: string };
+
+interface OpcoesEnvio {
+  botoes?: Botao[][];       // teclado abaixo da mensagem
+  responderA?: number;      // message_id a citar (útil em grupo)
+}
+
+export async function enviarMensagem(chat_id: number, html: string, opcoes: OpcoesEnvio = {}) {
   // Limite do Telegram: 4096 caracteres por mensagem.
   const partes: string[] = [];
   let resto = html;
@@ -37,26 +44,77 @@ export async function enviarMensagem(chat_id: number, html: string) {
     resto = resto.slice(corte > 0 ? corte + 1 : 3900);
   }
   partes.push(resto);
-  for (const p of partes) await chamarTelegram("sendMessage", { chat_id, text: p, parse_mode: "HTML" });
+  let ultima: { message_id: number } | null = null;
+  for (const [i, p] of partes.entries()) {
+    const ehUltima = i === partes.length - 1;
+    ultima = await chamarTelegram<{ message_id: number }>("sendMessage", {
+      chat_id,
+      text: p,
+      parse_mode: "HTML",
+      ...(i === 0 && opcoes.responderA ? { reply_parameters: { message_id: opcoes.responderA, allow_sending_without_reply: true } } : {}),
+      ...(ehUltima && opcoes.botoes?.length
+        ? { reply_markup: { inline_keyboard: opcoes.botoes.map((linha) => linha.map((b) => ({ text: b.texto, callback_data: b.dado }))) } }
+        : {}),
+    });
+  }
+  return ultima;
+}
+
+/** Tira os botões de uma mensagem já enviada (depois que a pessoa clicou). */
+export async function removerBotoes(chat_id: number, message_id: number) {
+  try {
+    await chamarTelegram("editMessageReplyMarkup", { chat_id, message_id, reply_markup: { inline_keyboard: [] } });
+  } catch {
+    // mensagem antiga ou já sem botões: não importa
+  }
+}
+
+export async function responderClique(callback_query_id: string, texto?: string) {
+  try {
+    await chamarTelegram("answerCallbackQuery", { callback_query_id, text: texto });
+  } catch {
+    // clique expirado: ignorar
+  }
+}
+
+export async function mostrarDigitando(chat_id: number) {
+  try {
+    await chamarTelegram("sendChatAction", { chat_id, action: "typing" });
+  } catch {
+    // cosmético
+  }
 }
 
 export async function baixarArquivo(file_id: string): Promise<{ bytes: ArrayBuffer; caminho: string }> {
   const info = await chamarTelegram<{ file_path: string }>("getFile", { file_id });
   const r = await fetch(`${API}/file/bot${tokenBot()}/${info.file_path}`);
-  if (!r.ok) throw new Error("Não consegui baixar a foto do Telegram.");
+  if (!r.ok) throw new Error("Não consegui baixar o arquivo do Telegram.");
   return { bytes: await r.arrayBuffer(), caminho: info.file_path };
 }
 
+export interface UsuarioTelegram { id: number; first_name?: string; last_name?: string; username?: string; is_bot?: boolean }
 export interface MensagemTelegram {
   message_id: number;
-  chat: { id: number; type: string };
-  from?: { id: number; first_name?: string; last_name?: string; username?: string };
+  chat: { id: number; type: "private" | "group" | "supergroup" | "channel"; title?: string };
+  from?: UsuarioTelegram;
   text?: string;
   caption?: string;
-  photo?: { file_id: string; width: number; height: number }[];
+  photo?: { file_id: string; width: number; height: number; file_size?: number }[];
+  voice?: { file_id: string; duration: number; mime_type?: string };
+  audio?: { file_id: string; duration: number; mime_type?: string; file_name?: string };
+  reply_to_message?: { message_id: number; from?: UsuarioTelegram };
+}
+export interface CallbackTelegram {
+  id: string;
+  from: UsuarioTelegram;
+  message?: { message_id: number; chat: { id: number; type: string } };
+  data?: string;
 }
 export interface UpdateTelegram {
   update_id: number;
   message?: MensagemTelegram;
   edited_message?: MensagemTelegram;
+  callback_query?: CallbackTelegram;
 }
+
+export const nomeDe = (u?: UsuarioTelegram) => [u?.first_name, u?.last_name].filter(Boolean).join(" ") || u?.username || "";
