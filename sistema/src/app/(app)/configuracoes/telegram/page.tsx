@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { criarClienteServidor } from "@/lib/supabase/server";
 import { chamarTelegram } from "@/lib/bot/telegram";
 import { PAPEIS, type Papel } from "@/lib/tipos";
-import { liberarChat, registrarWebhook, removerChat, testarAvisos, testarLembrete } from "./acoes";
+import { liberarChat, registrarWebhook, removerChat, testarAvisos, testarLembrete, testarSemanal } from "./acoes";
 
 export const metadata = { title: "Bot do Telegram" };
 
@@ -142,16 +142,17 @@ async function Conteudo() {
 
       <section className="rounded-xl border border-border bg-card p-4 space-y-3">
         <h2 className="font-semibold">4. Avisos automáticos</h2>
-        <p className="text-sm text-muted">Todo dia às 8h o sistema manda para quem marcou acima um resumo com vencidos, vencendo em 7 dias, abaixo do mínimo e notas pendentes (só se houver algo). Na segunda vai também o lembrete de contagem. Precisa de <code>CRON_SECRET</code> na Vercel.</p>
+        <p className="text-sm text-muted">Todo dia às 8h o sistema manda para quem marcou acima um resumo com vencidos, vencendo em 7 dias, abaixo do mínimo e notas pendentes (só se houver algo). Na segunda vai também o lembrete de contagem, e no domingo o resumo da semana (compras, produção, desperdício, transferências, diferenças de contagem). Precisa de <code>CRON_SECRET</code> na Vercel.</p>
         <div className="flex flex-wrap gap-2">
           <form action={testarAvisos}><button className="botao-secundario">Enviar resumo agora (teste)</button></form>
           <form action={testarLembrete}><button className="botao-secundario">Enviar lembrete agora (teste)</button></form>
+          <form action={testarSemanal}><button className="botao-secundario">Enviar resumo da semana (teste)</button></form>
         </div>
       </section>
 
       <section className="rounded-xl border border-border bg-card p-4 space-y-2 text-sm">
         <h2 className="font-semibold">Como a pessoa usa</h2>
-        <p>Ela escreve ou manda áudio do jeito dela: “Comprei 10 latas de Nescau 395 g, paguei 180”, “Levei 2 kg de açúcar pro Córrego”, “Joguei fora 1 litro de leite”, “Contei aqui 6 latas de milho”, “Fiz 2 receitas de pão da casa”. O bot mostra o que entendeu e ela toca em <b>Registrar</b>. Foto da nota: o bot lê os itens, propõe a compra e guarda a foto na Caixa de notas. Perguntas como “o que está acabando?” ou “o que vence essa semana?” ele responde na hora.</p>
+        <p>Ela escreve ou manda áudio do jeito dela: “Comprei 10 latas de Nescau 395 g, paguei 180”, “Levei 2 kg de açúcar pro Córrego”, “Joguei fora 1 litro de leite”, “Contei aqui 6 latas de milho”, “Fiz 2 receitas de pão da casa”. O bot mostra o que entendeu e ela toca em <b>Registrar</b>. Foto da nota: o bot lê os itens, propõe a compra e guarda a foto na Caixa de notas. Perguntas como “o que está acabando?”, “o que comprar?” ou “o que vence essa semana?” ele responde na hora. “Desfaz” reverte o último lançamento. “Preciso de 1 caixa de leite no Cambuí” vira um pedido para a Casa, atendido com “levei o pedido”. “Amanhã vamos fazer 3 bolos” mostra os insumos e o que falta, e monta a compra em duas etapas. “Mínimo de açúcar é 5 kg” ou “o leite agora é Piracanjuba” atualizam o cadastro.</p>
       </section>
     </>
   );

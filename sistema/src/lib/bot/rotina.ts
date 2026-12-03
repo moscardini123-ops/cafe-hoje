@@ -14,12 +14,16 @@ const emb = (q: number, l: Linha) => (l.embalagem_qtd && l.embalagem_qtd > 0 && 
   ? `${Number((q / l.embalagem_qtd).toFixed(1)).toLocaleString("pt-BR")} ${l.embalagem_nome || "emb."}${q / l.embalagem_qtd !== 1 ? "s" : ""} (${qtd(q, l.unidade)})`
   : qtd(q, l.unidade));
 
+export function ehDomingo() {
+  return new Date().toLocaleDateString("en-US", { weekday: "short", timeZone: "America/Sao_Paulo" }) === "Sun";
+}
+
 export function ehSegunda() {
   return new Date().toLocaleDateString("en-US", { weekday: "short", timeZone: "America/Sao_Paulo" }) === "Mon";
 }
 
 /** Rotina diária: avisos de estoque para quem pediu e, na segunda, lembrete de contagem. */
-export async function rodarRotina(opts: { forcarLembrete?: boolean; soAvisos?: boolean; soLembrete?: boolean } = {}) {
+export async function rodarRotina(opts: { forcarLembrete?: boolean; soAvisos?: boolean; soLembrete?: boolean; soSemanal?: boolean; forcarSemanal?: boolean } = {}) {
   const supabase = criarClienteAdmin();
   const [{ data: dest }, { data: linhas }, locais, { count: notas }] = await Promise.all([
     supabase.from("telegram_usuarios").select("chat_id, perfil_id, local_padrao, avisos, lembrete_contagem").not("perfil_id", "is", null),
@@ -30,10 +34,19 @@ export async function rodarRotina(opts: { forcarLembrete?: boolean; soAvisos?: b
   const destinatarios = (dest ?? []) as Destinatario[];
   const todas = (linhas ?? []) as Linha[];
   const casa = (locais.find((l) => l.padrao) ?? locais[0])?.id;
-  let avisosEnviados = 0, lembretesEnviados = 0;
+  let avisosEnviados = 0, lembretesEnviados = 0, semanaisEnviados = 0;
+
+  // ---- Resumo da semana (domingo) ----
+  if (!opts.soAvisos && !opts.soLembrete && (opts.forcarSemanal || ehDomingo())) {
+    const texto = await resumoSemanal(supabase, locais);
+    for (const d of destinatarios.filter((d) => d.avisos)) {
+      await enviarMensagem(d.chat_id, texto);
+      semanaisEnviados++;
+    }
+  }
 
   // ---- Avisos ----
-  if (!opts.soLembrete) {
+  if (!opts.soLembrete && !opts.soSemanal) {
     const vencidos = todas.filter((l) => Number(l.qtd_vencida) > 0);
     const vencendo = todas.filter((l) => Number(l.qtd_vencida) === 0 && Number(l.qtd_vencendo_7d) > 0);
     // mínimo é por insumo (somando unidades): compara o total com o mínimo
@@ -55,7 +68,7 @@ export async function rodarRotina(opts: { forcarLembrete?: boolean; soAvisos?: b
   }
 
   // ---- Lembrete de contagem (segunda-feira) ----
-  if (!opts.soAvisos && (opts.forcarLembrete || ehSegunda())) {
+  if (!opts.soAvisos && !opts.soSemanal && (opts.forcarLembrete || ehSegunda())) {
     for (const d of destinatarios.filter((d) => d.lembrete_contagem)) {
       const local = d.local_padrao ?? casa;
       const nomeLocal = locais.find((l) => l.id === local)?.nome ?? "";
@@ -68,5 +81,37 @@ export async function rodarRotina(opts: { forcarLembrete?: boolean; soAvisos?: b
       lembretesEnviados++;
     }
   }
-  return { avisosEnviados, lembretesEnviados, destinatarios: destinatarios.length };
+  return { avisosEnviados, lembretesEnviados, semanaisEnviados, destinatarios: destinatarios.length };
+}
+
+/** A semana do estoque em números: compras, desperdício, produção, transferências, diferenças de contagem, itens que mais saíram. */
+async function resumoSemanal(supabase: ReturnType<typeof criarClienteAdmin>, locais: { id: string; nome: string }[]) {
+  const desde = new Date(Date.now() - 7 * 86400e3).toISOString();
+  const { data } = await supabase.from("movimentos").select("tipo, motivo, quantidade, custo_unitario, local_id, insumo_id, insumos(nome, unidade)").gte("criado_em", desde);
+  type M = { tipo: string; motivo: string; quantidade: number; custo_unitario: number; local_id: string; insumo_id: string; insumos: { nome: string; unidade: string } | null };
+  const m = (data ?? []) as unknown as M[];
+  const valor = (f: (x: M) => boolean) => m.filter(f).reduce((s, x) => s + Number(x.quantidade) * Number(x.custo_unitario), 0);
+  const conta = (f: (x: M) => boolean) => m.filter(f).length;
+  const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const porLocal = (f: (x: M) => boolean) => locais.map((l) => ({ l, v: valor((x) => f(x) && x.local_id === l.id) })).filter((x) => x.v > 0).map((x) => `${esc(x.l.nome)} ${brl(x.v)}`).join(", ");
+
+  const saidas = new Map<string, { nome: string; unidade: string; q: number; v: number }>();
+  for (const x of m) {
+    if (x.tipo !== "saida" || ["transferencia_saida", "ajuste_saida"].includes(x.motivo)) continue;
+    const s = saidas.get(x.insumo_id) ?? { nome: x.insumos?.nome ?? "?", unidade: x.insumos?.unidade ?? "", q: 0, v: 0 };
+    s.q += Number(x.quantidade); s.v += Number(x.quantidade) * Number(x.custo_unitario);
+    saidas.set(x.insumo_id, s);
+  }
+  const top = [...saidas.values()].sort((a, b) => b.v - a.v).slice(0, 5);
+  const sobras = conta((x) => x.motivo === "ajuste_entrada"); const faltas = conta((x) => x.motivo === "ajuste_saida");
+  const blocos = [
+    `📅 <b>A semana do estoque</b>`,
+    `🛒 Compras: ${brl(valor((x) => x.motivo === "compra"))} em ${conta((x) => x.motivo === "compra")} lançamentos${porLocal((x) => x.motivo === "compra") ? ` (${porLocal((x) => x.motivo === "compra")})` : ""}`,
+    `👩‍🍳 Produção: ${brl(valor((x) => x.motivo === "producao"))} em insumos`,
+    `🗑 Desperdício: ${brl(valor((x) => x.motivo === "desperdicio"))}${valor((x) => x.motivo === "consumo_equipe") > 0 ? ` · equipe ${brl(valor((x) => x.motivo === "consumo_equipe"))}` : ""}`,
+    `🚚 Transferências: ${conta((x) => x.motivo === "transferencia_saida")} envios, ${brl(valor((x) => x.motivo === "transferencia_saida"))}`,
+    `📋 Contagens: ${sobras + faltas} ajustes (${faltas} faltas = ${brl(valor((x) => x.motivo === "ajuste_saida"))}, ${sobras} sobras = ${brl(valor((x) => x.motivo === "ajuste_entrada"))})`,
+    top.length ? `🔥 Mais consumidos:\n${top.map((t) => `• ${esc(t.nome)}: ${qtd(Math.round(t.q * 100) / 100, t.unidade)} (${brl(t.v)})`).join("\n")}` : "",
+  ].filter(Boolean);
+  return blocos.join("\n");
 }

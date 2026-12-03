@@ -14,13 +14,24 @@ const NovoInsumo = z.object({
   embalagem_nome: z.string().describe("lata, pacote, caixa, garrafa, saco... ou ''"),
 });
 
+const Cadastro = z.object({
+  estoque_minimo: z.number().nullable().describe("novo mínimo na unidade de controle, ou null para não mexer"),
+  marca: z.string().nullable(),
+  embalagem_qtd: z.number().nullable().describe("tamanho da embalagem de compra na unidade de controle (lata de 300 g => 0.3)"),
+  embalagem_nome: z.string().nullable(),
+  contar_semanal: z.boolean().nullable().describe("entra na lista de contagem semanal"),
+  novo_nome: z.string().nullable(),
+  preco_embalagem: z.number().nullable().describe("preço pago por embalagem, para atualizar o custo de referência"),
+  codigo_barras: z.string().nullable().describe("EAN digitado pela pessoa"),
+});
+
 const Acao = z.object({
-  tipo: z.enum(["compra", "transferencia", "saida", "contagem", "producao"]),
+  tipo: z.enum(["compra", "transferencia", "saida", "contagem", "producao", "planejamento", "pedido", "cancelar_pedido", "cadastro"]),
   insumo_id: z.string().nullable().describe("id do insumo no catálogo; null se não existe lá ou se for produção"),
-  produto_id: z.string().nullable().describe("só em produção: id do produto com ficha técnica"),
+  produto_id: z.string().nullable().describe("só em produção/planejamento: id do produto com ficha técnica"),
   novo_insumo: NovoInsumo.nullable().describe("preencha só quando insumo_id for null e a pessoa confirmou/deixou claro que é um item novo"),
   insumo_texto: z.string().describe("como a pessoa chamou o item"),
-  quantidade: z.number().describe("quantidade na unidade de controle do insumo (kg, l, un...). 10 latas de 395 g => 3.95. Em produção: número de porções"),
+  quantidade: z.number().describe("quantidade na unidade de controle do insumo (kg, l, un...). 10 latas de 395 g => 3.95. Em produção/planejamento: número de porções. Em cadastro: 0"),
   como_contou: z.string().describe("como a pessoa falou, ex.: '10 latas de 395 g' ou '2 receitas'"),
   custo_total: z.number().nullable().describe("total pago em reais nessa compra; null se não disse ou se não é compra"),
   local_id: z.string().nullable().describe("unidade onde a compra entra, a saída/produção ocorre ou a contagem foi feita"),
@@ -28,6 +39,8 @@ const Acao = z.object({
   destino_id: z.string().nullable().describe("só em transferência"),
   motivo: z.enum(MOTIVOS_BOT).nullable().describe("só em saída"),
   validade: z.string().nullable().describe("AAAA-MM-DD, só se a pessoa disse ou se está na nota"),
+  pedido_id: z.string().nullable().describe("id do pedido aberto que esta transferência atende, ou que deve ser cancelado"),
+  cadastro: Cadastro.nullable().describe("só em cadastro: o que muda no insumo"),
 });
 
 export const Resposta = z.object({
@@ -39,11 +52,14 @@ export type RespostaBot = z.infer<typeof Resposta>;
 export type AcaoBot = z.infer<typeof Acao>;
 
 interface LinhaCatalogo {
+  consumo_diario: number;
   id: string; nome: string; marca: string; unidade: string; embalagem_qtd: number | null; embalagem_nome: string; estoque_minimo: number;
   local_id: string; local_nome: string; saldo: number; proximo_vencimento: string | null; qtd_vencida: number; qtd_vencendo_7d: number; dias_cobertura: number | null; custo_medio: number;
 }
 export interface Local { id: string; nome: string; padrao: boolean }
-export interface Catalogo { texto: string; locais: Local[]; produtos: string; resumo: string }
+export interface Sugestao { insumo_id: string; nome: string; unidade: string; embalagem_qtd: number | null; embalagem_nome: string; saldo: number; comprar: number; motivo: string }
+export interface PedidoAberto { id: string; insumo_id: string; insumo: string; unidade: string; quantidade: number; origem: string; origem_id: string; destino: string; destino_id: string; pedido_em: string; observacao: string }
+export interface Catalogo { texto: string; locais: Local[]; produtos: string; resumo: string; sugestoes: Sugestao[]; pedidos: PedidoAberto[] }
 
 const dataBR = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
 const n1 = (v: number) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
@@ -55,12 +71,13 @@ export async function carregarLocais(supabase: SupabaseClient): Promise<Local[]>
 
 export async function carregarCatalogo(supabase: SupabaseClient): Promise<Catalogo> {
   const desde = new Date(Date.now() - 7 * 86400e3).toISOString();
-  const [{ data: linhas }, locais, { data: produtos }, { data: movs }, { count: notas }] = await Promise.all([
-    supabase.from("v_estoque_local").select("id, nome, marca, unidade, embalagem_qtd, embalagem_nome, estoque_minimo, local_id, local_nome, saldo, proximo_vencimento, qtd_vencida, qtd_vencendo_7d, dias_cobertura, custo_medio").eq("ativo", true).order("nome"),
+  const [{ data: linhas }, locais, { data: produtos }, { data: movs }, { count: notas }, { data: pedidosRaw }] = await Promise.all([
+    supabase.from("v_estoque_local").select("id, nome, marca, unidade, embalagem_qtd, embalagem_nome, estoque_minimo, local_id, local_nome, saldo, proximo_vencimento, qtd_vencida, qtd_vencendo_7d, dias_cobertura, custo_medio, consumo_diario").eq("ativo", true).order("nome"),
     carregarLocais(supabase),
     supabase.from("v_fichas_custo").select("produto_id, nome, rendimento, preparo").eq("tem_ficha", true).order("nome"),
     supabase.from("movimentos").select("tipo, motivo, quantidade, custo_unitario, local_id").gte("criado_em", desde),
     supabase.from("notas_pendentes").select("id", { count: "exact", head: true }).is("processada_em", null),
+    supabase.from("pedidos").select("id, insumo_id, quantidade, origem_id, destino_id, pedido_em, observacao, insumos(nome, unidade), origem:locais!pedidos_origem_id_fkey(nome), destino:locais!pedidos_destino_id_fkey(nome)").is("atendido_em", null).is("cancelado_em", null).order("pedido_em"),
   ]);
   const porInsumo = new Map<string, LinhaCatalogo[]>();
   for (const l of (linhas ?? []) as LinhaCatalogo[]) {
@@ -87,6 +104,35 @@ export async function carregarCatalogo(supabase: SupabaseClient): Promise<Catalo
   const produtosTexto = ((produtos ?? []) as { produto_id: string; nome: string; rendimento: number; preparo: boolean }[])
     .map((p) => `${p.produto_id} | ${p.nome}${p.preparo ? " (preparo da casa)" : ""} | rende ${n1(p.rendimento)} porções por receita`).join("\n");
 
+  // Sugestão de compra: itens que duram menos de 10 dias no ritmo atual, ou abaixo do mínimo. Compra para 14 dias.
+  const sugestoes: Sugestao[] = [];
+  for (const ls of porInsumo.values()) {
+    const i = ls[0];
+    const saldo = ls.reduce((s, l) => s + Number(l.saldo), 0);
+    const consumo = ls.reduce((s, l) => s + Number(l.consumo_diario), 0);
+    const minimo = Number(i.estoque_minimo);
+    const dias = consumo > 0 ? saldo / consumo : null;
+    let comprar = 0; let motivo = "";
+    if (dias != null && dias < 10) { comprar = Math.max(comprar, consumo * 14 - saldo); motivo = `dura ~${Math.floor(dias)} dias no ritmo atual`; }
+    if (minimo > 0 && saldo < minimo) { comprar = Math.max(comprar, minimo - saldo + (consumo > 0 ? consumo * 7 : 0)); motivo = motivo || `abaixo do mínimo (${n1(minimo)} ${i.unidade})`; }
+    if (comprar <= 0) continue;
+    if (i.embalagem_qtd && i.embalagem_qtd > 0) comprar = Math.ceil(comprar / i.embalagem_qtd - 1e-9) * i.embalagem_qtd;
+    else comprar = Math.ceil(comprar * 100) / 100;
+    sugestoes.push({ insumo_id: i.id, nome: i.nome, unidade: i.unidade, embalagem_qtd: i.embalagem_qtd, embalagem_nome: i.embalagem_nome, saldo, comprar, motivo });
+  }
+  const sugestaoTexto = sugestoes.length
+    ? sugestoes.map((s) => `${s.insumo_id} | ${s.nome} | comprar ${n1(s.comprar)} ${s.unidade}${s.embalagem_qtd ? ` (${n1(s.comprar / s.embalagem_qtd)} ${s.embalagem_nome || "emb."})` : ""} | tem ${n1(s.saldo)} ${s.unidade} | ${s.motivo}`).join("\n")
+    : "(nada a sugerir por enquanto: pouco histórico de consumo e nenhum item abaixo do mínimo)";
+
+  type PedidoRaw = { id: string; insumo_id: string; quantidade: number; origem_id: string; destino_id: string; pedido_em: string; observacao: string; insumos: { nome: string; unidade: string } | null; origem: { nome: string } | null; destino: { nome: string } | null };
+  const pedidos: PedidoAberto[] = ((pedidosRaw ?? []) as unknown as PedidoRaw[]).map((p) => ({
+    id: p.id, insumo_id: p.insumo_id, insumo: p.insumos?.nome ?? "?", unidade: p.insumos?.unidade ?? "", quantidade: Number(p.quantidade),
+    origem: p.origem?.nome ?? "?", origem_id: p.origem_id, destino: p.destino?.nome ?? "?", destino_id: p.destino_id, pedido_em: p.pedido_em, observacao: p.observacao,
+  }));
+  const pedidosTexto = pedidos.length
+    ? pedidos.map((p) => `${p.id} | ${p.insumo} ${n1(p.quantidade)} ${p.unidade} | de ${p.origem} para ${p.destino} | pedido em ${dataBR(p.pedido_em)}${p.observacao ? ` | ${p.observacao}` : ""}`).join("\n")
+    : "(nenhum)";
+
   const m = (movs ?? []) as { tipo: string; motivo: string; quantidade: number; custo_unitario: number; local_id: string }[];
   const soma = (f: (x: typeof m[number]) => boolean) => m.filter(f).reduce((s, x) => s + Number(x.quantidade) * Number(x.custo_unitario), 0);
   const resumo = [
@@ -95,7 +141,7 @@ export async function carregarCatalogo(supabase: SupabaseClient): Promise<Catalo
     `Consumo em produção nos últimos 7 dias: R$ ${n1(soma((x) => x.motivo === "producao"))}.`,
     `Notas fotografadas aguardando lançamento: ${notas ?? 0}.`,
   ].join("\n");
-  return { texto, locais, produtos: produtosTexto, resumo };
+  return { texto, locais, produtos: produtosTexto, resumo: `${resumo}\n\nSUGESTÃO DE COMPRA (id | item | comprar | tem | motivo):\n${sugestaoTexto}\n\nPEDIDOS ABERTOS (id | item | de → para | quando):\n${pedidosTexto}`, sugestoes, pedidos };
 }
 
 export interface Contexto {
@@ -144,6 +190,10 @@ Regras de interpretação:
 - Se o item não existe no catálogo: pergunte se é item novo e qual a unidade/tamanho da embalagem, a menos que a mensagem já deixe tudo claro ou a pessoa já tenha confirmado na conversa; nesse caso preencha novo_insumo.
 - Contagem ("contei", "tem X de Y aqui") ajusta o saldo da unidade para o valor contado.
 - Produção ("fiz 2 bolos", "fizemos pão da casa"): tipo producao com produto_id e quantidade em PORÇÕES. O rendimento do catálogo é por receita: "fiz 1 bolo" de um produto que rende 20 porções = 20 porções. Se não ficar claro se é receita ou porção, pergunte.
+- "O que comprar?" / "lista de compras": responda com a SUGESTÃO DE COMPRA em embalagens (e a quantidade entre parênteses), com o motivo curto. "Comprei tudo da lista" / "comprei a lista": vire uma compra por item sugerido, com as quantidades sugeridas, e pergunte uma vez os valores (pode ser o total da nota); se a pessoa não souber, registre sem valor.
+- Pedido entre unidades: "preciso de 2 kg de açúcar no Córrego", "manda 1 caixa de leite pro Cambuí" => tipo pedido, origem = ${casa.nome}, destino = unidade citada (ou a unidade padrão da pessoa). "Separei/levei/atendi o pedido do Córrego" => uma transferência por pedido aberto daquela unidade, com pedido_id. "Cancela o pedido de açúcar" => cancelar_pedido com pedido_id.
+- Planejamento de produção: "amanhã vamos fazer 3 bolos", "quanto preciso para 40 pães?" => tipo planejamento com produto_id e quantidade em PORÇÕES (mesma regra de receita × rendimento). Não é registro: o sistema calcula os insumos e mostra o que falta.
+- Cadastro por mensagem: "mínimo de açúcar é 5 kg", "o leite agora é Piracanjuba", "milho verde vem em lata de 300 g", "contar leite toda semana", "código de barras do Nescau é 789...", "renomeia X para Y", "a lata de Nescau custa 18,90" => tipo cadastro com insumo_id e só os campos que mudam em cadastro (os outros null); quantidade 0.
 - Várias coisas na mesma mensagem viram várias ações.
 - Se a pessoa corrigir algo que está aguardando confirmação, devolva a lista COMPLETA corrigida. Se já há algo aguardando e a mensagem nova é outra coisa, trate como ação adicional e devolva a lista completa (pendente + nova).
 - FOTO DE NOTA/CUPOM: leia os itens, quantidades, tamanhos e valores da nota e proponha uma compra para cada item que combine com o catálogo; itens que não existem no catálogo viram perguntas (ou novo_insumo quando a nota deixa tudo claro: nome, tamanho, valor). Ignore taxas, descontos e totais. Se a foto não for uma nota legível, diga isso.

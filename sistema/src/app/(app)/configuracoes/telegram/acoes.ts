@@ -56,3 +56,8 @@ export async function testarLembrete() {
   await exigirGestor();
   await rodarRotina({ soLembrete: true, forcarLembrete: true });
 }
+
+export async function testarSemanal() {
+  await exigirGestor();
+  await rodarRotina({ soSemanal: true, forcarSemanal: true });
+}
