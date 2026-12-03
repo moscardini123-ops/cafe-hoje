@@ -6,13 +6,15 @@ import { liberarChat, registrarWebhook, removerChat, testarAvisos, testarLembret
 
 export const metadata = { title: "Bot do Telegram" };
 
-export default function PaginaTelegram() {
+export default async function PaginaTelegram({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
+  const { msg } = await searchParams;
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <header>
         <h1 className="text-2xl font-semibold">Bot do Telegram</h1>
         <p className="text-sm text-muted">Quem pode falar com o bot, em nome de quem os registros entram e se o Telegram está apontando para este sistema.</p>
       </header>
+      {msg && <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm">{msg}</p>}
       <Suspense fallback={<p className="text-sm text-muted">Carregando…</p>}>
         <Conteudo />
       </Suspense>

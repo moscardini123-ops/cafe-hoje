@@ -23,7 +23,7 @@ export function ehSegunda() {
 }
 
 /** Rotina diária: avisos de estoque para quem pediu e, na segunda, lembrete de contagem. */
-export async function rodarRotina(opts: { forcarLembrete?: boolean; soAvisos?: boolean; soLembrete?: boolean; soSemanal?: boolean; forcarSemanal?: boolean } = {}) {
+export async function rodarRotina(opts: { forcarLembrete?: boolean; soAvisos?: boolean; soLembrete?: boolean; soSemanal?: boolean; forcarSemanal?: boolean; forcarAvisos?: boolean } = {}) {
   const supabase = criarClienteAdmin();
   const [{ data: dest }, { data: linhas }, locais, { count: notas }] = await Promise.all([
     supabase.from("telegram_usuarios").select("chat_id, perfil_id, local_padrao, avisos, lembrete_contagem").not("perfil_id", "is", null),
@@ -34,7 +34,7 @@ export async function rodarRotina(opts: { forcarLembrete?: boolean; soAvisos?: b
   const destinatarios = (dest ?? []) as Destinatario[];
   const todas = (linhas ?? []) as Linha[];
   const casa = (locais.find((l) => l.padrao) ?? locais[0])?.id;
-  let avisosEnviados = 0, lembretesEnviados = 0, semanaisEnviados = 0;
+  let avisosEnviados = 0, lembretesEnviados = 0, semanaisEnviados = 0, semAvisos = false;
 
   // ---- Resumo da semana (domingo) ----
   if (!opts.soAvisos && !opts.soLembrete && (opts.forcarSemanal || ehDomingo())) {
@@ -58,8 +58,11 @@ export async function rodarRotina(opts: { forcarLembrete?: boolean; soAvisos?: b
     if (vencendo.length) blocos.push(`⏳ <b>Vencem em 7 dias</b>\n${vencendo.map((l) => `• ${esc(l.nome)} em ${esc(l.local_nome)}: ${emb(Number(l.qtd_vencendo_7d), l)}${l.proximo_vencimento ? `, dia ${dataBR(l.proximo_vencimento)}` : ""}`).join("\n")}`);
     if (abaixo.length) blocos.push(`📉 <b>Abaixo do mínimo</b>\n${abaixo.map((ls) => `• ${esc(ls[0].nome)}: ${emb(ls.reduce((s, l) => s + Number(l.saldo), 0), ls[0])} (mínimo ${qtd(Number(ls[0].estoque_minimo), ls[0].unidade)})`).join("\n")}`);
     if ((notas ?? 0) > 0) blocos.push(`🧾 <b>${notas} nota${notas === 1 ? "" : "s"}</b> na Caixa de notas esperando lançamento.`);
-    if (blocos.length) {
-      const texto = `Bom dia! Resumo do estoque de hoje:\n\n${blocos.join("\n\n")}`;
+    if (!blocos.length) semAvisos = true;
+    if (blocos.length || opts.forcarAvisos) {
+      const texto = blocos.length
+        ? `Bom dia! Resumo do estoque de hoje:\n\n${blocos.join("\n\n")}`
+        : "Tudo em ordem por aqui: nada vencido, nada vencendo nos próximos 7 dias e nada abaixo do mínimo. 👍";
       for (const d of destinatarios.filter((d) => d.avisos)) {
         await enviarMensagem(d.chat_id, texto);
         avisosEnviados++;
@@ -81,7 +84,12 @@ export async function rodarRotina(opts: { forcarLembrete?: boolean; soAvisos?: b
       lembretesEnviados++;
     }
   }
-  return { avisosEnviados, lembretesEnviados, semanaisEnviados, destinatarios: destinatarios.length };
+  return {
+    avisosEnviados, lembretesEnviados, semanaisEnviados, semAvisos,
+    destinatarios: destinatarios.length,
+    comAvisos: destinatarios.some((d) => d.avisos),
+    comLembrete: destinatarios.some((d) => d.lembrete_contagem),
+  };
 }
 
 /** A semana do estoque em números: compras, desperdício, produção, transferências, diferenças de contagem, itens que mais saíram. */

@@ -2,6 +2,7 @@
 
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { criarClienteServidor } from "@/lib/supabase/server";
 import { chamarTelegram, segredoWebhook } from "@/lib/bot/telegram";
 import { rodarRotina } from "@/lib/bot/rotina";
@@ -42,22 +43,36 @@ export async function registrarWebhook() {
   await chamarTelegram("setWebhook", {
     url: `${host.replace(/\/$/, "")}/api/telegram`,
     secret_token: segredoWebhook(),
-    allowed_updates: ["message", "edited_message"],
+    allowed_updates: ["message", "edited_message", "callback_query"],
   });
   revalidatePath("/configuracoes/telegram");
 }
 
+function voltarCom(msg: string): never {
+  revalidatePath("/configuracoes/telegram");
+  redirect(`/configuracoes/telegram?msg=${encodeURIComponent(msg)}`);
+}
+
 export async function testarAvisos() {
   await exigirGestor();
-  await rodarRotina({ soAvisos: true });
+  const r = await rodarRotina({ soAvisos: true, forcarAvisos: true });
+  voltarCom(r.destinatarios === 0 || !r.comAvisos
+    ? "Ninguém está marcado para receber avisos. Marque \"Recebe avisos\" em algum chat acima."
+    : `Resumo enviado para ${r.avisosEnviados} chat${r.avisosEnviados === 1 ? "" : "s"}${r.semAvisos ? " (hoje não há nada a avisar; foi a mensagem de \"tudo em ordem\")" : ""}.`);
 }
 
 export async function testarLembrete() {
   await exigirGestor();
-  await rodarRotina({ soLembrete: true, forcarLembrete: true });
+  const r = await rodarRotina({ soLembrete: true, forcarLembrete: true });
+  voltarCom(!r.comLembrete
+    ? "Ninguém está marcado para receber o lembrete de contagem. Marque \"Lembrete de contagem\" em algum chat acima."
+    : `Lembrete enviado para ${r.lembretesEnviados} chat${r.lembretesEnviados === 1 ? "" : "s"}.`);
 }
 
 export async function testarSemanal() {
   await exigirGestor();
-  await rodarRotina({ soSemanal: true, forcarSemanal: true });
+  const r = await rodarRotina({ soSemanal: true, forcarSemanal: true });
+  voltarCom(!r.comAvisos
+    ? "Ninguém está marcado para receber avisos. Marque \"Recebe avisos\" em algum chat acima."
+    : `Resumo da semana enviado para ${r.semanaisEnviados} chat${r.semanaisEnviados === 1 ? "" : "s"}.`);
 }
