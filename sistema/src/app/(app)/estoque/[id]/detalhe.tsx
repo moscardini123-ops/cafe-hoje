@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Icone } from "@/components/icone";
-import { brl, dataBR, diasAte, MOTIVOS, qtd, type Lote, type Movimento } from "@/lib/tipos";
+import { brl, dataBR, diasAte, emEmbalagens, embalagemTexto, MOTIVOS, qtd, type Lote, type Movimento } from "@/lib/tipos";
 import { useEstoque } from "../use-estoque";
 
 export function DetalheInsumo({ id }: { id: string }) {
@@ -53,8 +53,8 @@ export function DetalheInsumo({ id }: { id: string }) {
       </header>
 
       <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Dado rotulo="Em estoque" valor={qtd(item.saldo, item.unidade)} alerta={item.abaixo_minimo} sub={`mínimo ${qtd(item.estoque_minimo, item.unidade)}`} />
-        <Dado rotulo="Custo médio" valor={item.custo_medio > 0 ? brl(item.custo_medio) : "—"} sub={item.ultimo_custo ? `última compra ${brl(item.ultimo_custo)}` : ""} />
+        <Dado rotulo="Em estoque" valor={emEmbalagens(item.saldo, item) ?? qtd(item.saldo, item.unidade)} alerta={item.abaixo_minimo} sub={`${emEmbalagens(item.saldo, item) ? qtd(item.saldo, item.unidade) + " · " : ""}mínimo ${qtd(item.estoque_minimo, item.unidade)}`} />
+        <Dado rotulo={embalagemTexto(item) ? `Custo da ${embalagemTexto(item)}` : "Custo médio"} valor={item.custo_medio > 0 ? brl(item.custo_medio * (embalagemTexto(item) ? item.embalagem_qtd! : 1)) : "—"} sub={item.custo_medio > 0 && embalagemTexto(item) ? `${brl(item.custo_medio)} por ${item.unidade}` : item.ultimo_custo ? `última compra ${brl(item.ultimo_custo)}` : ""} />
         <Dado rotulo="Valor parado" valor={brl(item.valor_estoque)} />
         <Dado rotulo="Consumo (28 dias)" valor={item.consumo_diario > 0 ? `${qtd(item.consumo_diario, item.unidade)}/dia` : "—"} sub={item.dias_cobertura !== null ? `dura ~${item.dias_cobertura} dias` : "sem histórico"} />
       </div>

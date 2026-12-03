@@ -121,9 +121,27 @@ export interface Insumo {
   contar_semanal: boolean;
   validade_padrao_dias: number | null;
   ultimo_custo: number | null;
+  embalagem_qtd: number | null;   // quanto vem na embalagem de compra, na unidade de controle (lata de 300 g = 0,3)
+  embalagem_nome: string;         // "lata", "caixa", "pacote"
   ativo: boolean;
   observacao: string;
 }
+
+/** 0,395 kg → "395 g"; 0,9 l → "900 ml"; 5 kg → "5 kg" */
+export const tamanhoBonito = (q: number, u: Unidade) =>
+  u === "kg" && q < 1 ? `${Math.round(q * 1000)} g` : u === "l" && q < 1 ? `${Math.round(q * 1000)} ml` : qtd(q, u);
+
+/** "lata de 395 g" ou null quando o insumo não tem embalagem definida (ou é contado por unidade). */
+export const embalagemTexto = (i: Pick<Insumo, "embalagem_qtd" | "embalagem_nome" | "unidade">) =>
+  i.embalagem_qtd && !(i.embalagem_qtd === 1 && ["un", "pct", "cx"].includes(i.unidade)) ? `${i.embalagem_nome || "embalagem"} de ${tamanhoBonito(i.embalagem_qtd, i.unidade)}` : null;
+
+/** Saldo em embalagens: "26 latas" (null quando não se aplica). */
+export const emEmbalagens = (saldo: number, i: Pick<Insumo, "embalagem_qtd" | "embalagem_nome" | "unidade">) => {
+  if (!i.embalagem_qtd || (i.embalagem_qtd === 1 && ["un", "pct", "cx"].includes(i.unidade))) return null;
+  const n = saldo / i.embalagem_qtd;
+  const nome = i.embalagem_nome || "embalagem";
+  return `${n.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ${Math.abs(n - 1) < 1e-9 ? nome : nome + "s"}`;
+};
 
 /** Um código de barras (EAN) de uma embalagem de um insumo. */
 export interface CodigoBarras {

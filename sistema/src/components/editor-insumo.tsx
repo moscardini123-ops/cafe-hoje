@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { criarClienteNavegador } from "@/lib/supabase/client";
 import { LeitorCodigo } from "@/components/leitor-codigo";
 import { Icone } from "@/components/icone";
-import { numeroBR, TIPOS_INSUMO, UNIDADES, type CodigoBarras, type Insumo, type TipoInsumo, type Unidade } from "@/lib/tipos";
+import { numeroBR, tamanhoBonito, TIPOS_INSUMO, UNIDADES, type CodigoBarras, type Insumo, type TipoInsumo, type Unidade } from "@/lib/tipos";
 
 type Dados = Omit<Insumo, "id" | "ativo" | "ultimo_custo">;
 
@@ -18,6 +18,7 @@ interface Props {
   nomeInicial?: string;
   categoriaInicial?: string;
   codigoInicial?: string;
+  embalagemInicial?: { nome: string; tamanho: number; unidade: Unidade }; // vindo de uma linha "lata 300 g"
   simples?: boolean;                  // modo rápido (bipe no inventário): só o essencial, resto em "mais opções"
   aoFechar: () => void;
   aoSalvo: (id: string, dados: Dados) => void;
@@ -25,7 +26,7 @@ interface Props {
 }
 
 /** Janela de criar/editar insumo. Usada no cadastro, no inventário, na contagem e nas buscas. */
-export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExistentes = [], nomeInicial, categoriaInicial, codigoInicial, simples = false, aoFechar, aoSalvo, avisar }: Props) {
+export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExistentes = [], nomeInicial, categoriaInicial, codigoInicial, embalagemInicial, simples = false, aoFechar, aoSalvo, avisar }: Props) {
   const [lendo, setLendo] = useState(false);
   const [maisOpcoes, setMaisOpcoes] = useState(!simples);
   const [cods, setCods] = useState<Cod[]>(() => {
@@ -40,7 +41,14 @@ export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExi
     tipo: (insumo?.tipo ?? "producao") as TipoInsumo,
     localizacao: insumo?.localizacao ?? localizacoes[0] ?? "",
     categoria: insumo?.categoria ?? categoriaInicial ?? categorias[0] ?? "Geral",
-    preco: insumo?.ultimo_custo ? insumo.ultimo_custo.toFixed(2).replace(".", ",") : "",
+    embNome: insumo?.embalagem_nome || embalagemInicial?.nome || "",
+    embTam: insumo?.embalagem_qtd
+      ? (insumo.unidade === "kg" && insumo.embalagem_qtd < 1 ? String(Math.round(insumo.embalagem_qtd * 1000)) : insumo.unidade === "l" && insumo.embalagem_qtd < 1 ? String(Math.round(insumo.embalagem_qtd * 1000)) : String(insumo.embalagem_qtd).replace(".", ","))
+      : embalagemInicial ? String(embalagemInicial.tamanho).replace(".", ",") : "",
+    embUn: (insumo?.embalagem_qtd
+      ? (insumo.unidade === "kg" && insumo.embalagem_qtd < 1 ? "g" : insumo.unidade === "l" && insumo.embalagem_qtd < 1 ? "ml" : insumo.unidade)
+      : embalagemInicial?.unidade ?? (insumo?.unidade ?? "un")) as Unidade,
+    preco: "",  // preço da embalagem (ou por unidade, se contado por peça)
     unidade: (insumo?.unidade ?? "un") as Unidade,
     estoque_minimo: insumo ? String(insumo.estoque_minimo).replace(".", ",") : "",
     contar_semanal: insumo?.contar_semanal ?? false,
@@ -50,8 +58,23 @@ export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExi
   const [salvando, setSalvando] = useState(false);
   const set = (k: keyof typeof f, v: string | boolean) => setF((x) => ({ ...x, [k]: v }));
 
+  const porPeca = ["un", "pct", "cx"].includes(f.unidade);
+  /** Embalagem em unidade de controle (lata de 300 g com controle em kg → 0,3). */
+  function fatorEmbalagem(): number | null {
+    if (porPeca) return 1;
+    const t = numeroBR(f.embTam);
+    if (isNaN(t) || t <= 0) return null;
+    if (f.embUn === f.unidade) return t;
+    if (f.unidade === "kg" && f.embUn === "g") return t / 1000;
+    if (f.unidade === "l" && f.embUn === "ml") return t / 1000;
+    return null;
+  }
+  const fator = fatorEmbalagem();
+  const precoAtualEmb = insumo?.ultimo_custo ? insumo.ultimo_custo * (insumo.embalagem_qtd && !porPeca ? insumo.embalagem_qtd : 1) : null;
+
   async function salvar() {
     if (!f.nome.trim()) return avisar("Dê um nome ao insumo.", true);
+    if (!porPeca && f.embTam && !fator) return avisar(`Tamanho da embalagem inválido: use ${f.unidade === "kg" ? "g ou kg" : f.unidade === "l" ? "ml ou l" : f.unidade}.`, true);
     const minimo = f.estoque_minimo ? numeroBR(f.estoque_minimo) : 0;
     if (isNaN(minimo) || minimo < 0) return avisar("Estoque mínimo inválido.", true);
     const dados: Dados = {
@@ -59,15 +82,16 @@ export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExi
       categoria: f.categoria.trim() || "Geral", unidade: f.unidade, estoque_minimo: minimo,
       contar_semanal: f.contar_semanal, validade_padrao_dias: f.validade_padrao_dias ? parseInt(f.validade_padrao_dias, 10) || null : null,
       observacao: f.observacao.trim(),
+      embalagem_qtd: porPeca ? 1 : fator, embalagem_nome: porPeca ? "" : f.embNome.trim(),
     };
     setSalvando(true);
     const r = insumo
       ? await supabase.from("insumos").update(dados).eq("id", insumo.id).select("id").single()
       : await supabase.from("insumos").insert(dados).select("id").single();
     setSalvando(false);
-    const precoNovo = f.preco ? numeroBR(f.preco) : NaN;
-    if (!isNaN(precoNovo) && precoNovo >= 0 && r.data && precoNovo !== (insumo?.ultimo_custo ?? NaN)) {
-      await supabase.rpc("definir_preco", { p_insumo: r.data.id, p_preco: Number(precoNovo.toFixed(4)) });
+    const precoEmb = f.preco ? numeroBR(f.preco) : NaN;
+    if (!isNaN(precoEmb) && precoEmb >= 0 && r.data) {
+      await supabase.rpc("definir_preco", { p_insumo: r.data.id, p_preco: Number((precoEmb / (fator ?? 1)).toFixed(4)) });
     }
     if (r.error) {
       return avisar(
@@ -125,9 +149,22 @@ export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExi
               {(Object.keys(UNIDADES) as Unidade[]).map((u) => <option key={u} value={u}>{UNIDADES[u]}</option>)}
             </select>
             <span className="block text-xs text-muted">Farinha em quilo, leite em litro, ovo em unidade, guardanapo em pacote.</span></label>
-          <label className="space-y-1"><span className="text-sm font-medium">Preço de compra <span className="text-muted">(R$ por {f.unidade}, opcional)</span></span>
-            <input id="ins-preco" className="campo" inputMode="decimal" placeholder="0,00" value={f.preco} onChange={(e) => set("preco", e.target.value)} />
-            <span className="block text-xs text-muted">Quanto custa 1 {f.unidade}. A próxima compra atualiza sozinho.</span></label>
+          {!porPeca && (
+            <div className="space-y-1"><span className="text-sm font-medium">Como você compra?</span>
+              <div className="flex items-center gap-1">
+                <input id="ins-emb-nome" className="campo !w-24" placeholder="lata" value={f.embNome} onChange={(e) => set("embNome", e.target.value)} />
+                <span className="text-sm text-muted">de</span>
+                <input id="ins-emb-tam" className="campo !w-20" inputMode="decimal" placeholder="300" value={f.embTam} onChange={(e) => set("embTam", e.target.value)} />
+                <select id="ins-emb-un" className="campo !w-auto" value={f.embUn} onChange={(e) => set("embUn", e.target.value)}>
+                  {(f.unidade === "kg" ? ["g", "kg"] : f.unidade === "l" ? ["ml", "l"] : [f.unidade]).map((u) => <option key={u} value={u}>{u}</option>)}
+                </select>
+              </div>
+              <span className="block text-xs text-muted">{fator ? `1 ${f.embNome || "embalagem"} = ${tamanhoBonito(fator, f.unidade)}. O estoque mostra em ${f.embNome || "embalagens"} e em ${f.unidade}.` : "Ex.: lata de 300 g, caixa de 1 l, pacote de 5 kg."}</span>
+            </div>
+          )}
+          <label className="space-y-1"><span className="text-sm font-medium">Preço de compra <span className="text-muted">(R$ {porPeca ? `por ${f.unidade}` : `a ${f.embNome || "embalagem"}`}, opcional)</span></span>
+            <input id="ins-preco" className="campo" inputMode="decimal" placeholder={precoAtualEmb ? precoAtualEmb.toFixed(2).replace(".", ",") : "0,00"} value={f.preco} onChange={(e) => set("preco", e.target.value)} disabled={!porPeca && !fator} />
+            <span className="block text-xs text-muted">{!porPeca && !fator ? "Defina a embalagem antes." : precoAtualEmb ? `hoje: ${precoAtualEmb.toFixed(2).replace(".", ",")}. ` : ""}A próxima compra atualiza sozinho.</span></label>
           {maisOpcoes && (<>
           <label className="space-y-1"><span className="text-sm font-medium">Tipo de item</span>
             <select id="ins-tipo" className="campo" value={f.tipo} onChange={(e) => set("tipo", e.target.value)}>

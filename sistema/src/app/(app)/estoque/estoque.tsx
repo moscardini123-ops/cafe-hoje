@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Icone } from "@/components/icone";
-import { brl, dataBR, diasAte, qtd, type ItemEstoque } from "@/lib/tipos";
+import { brl, dataBR, diasAte, emEmbalagens, qtd, type ItemEstoque } from "@/lib/tipos";
 import { useEstoque } from "./use-estoque";
 
 type Filtro = "todos" | "alertas" | "semanal";
@@ -90,6 +90,7 @@ export function Estoque() {
       <div className="mb-4 flex gap-2 overflow-x-auto pb-1 text-sm [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <Atalho href="/estoque/movimentos" icone="historico" rotulo="Histórico" />
         <Atalho href="/estoque/inventario" icone="inventario" rotulo="Inventário inicial" />
+        {gestor && <Atalho href="/estoque/lista" icone="fichas" rotulo="Lançar por lista" />}
         {gestor && <Atalho href="/estoque/precos" icone="vendas" rotulo="Preços de compra" />}
         {gestor && <Atalho href="/estoque/insumos" icone="cadastro" rotulo="Cadastro de insumos" />}
         <Atalho href="/como-funciona" icone="ajuda" rotulo="Como funciona" />
@@ -144,8 +145,8 @@ function LinhaInsumo({ item: i }: { item: ItemEstoque }) {
           </div>
         </div>
         <div className="text-right">
-          <p className={`font-semibold tabular-nums ${i.abaixo_minimo ? "text-danger" : ""}`}>{qtd(i.saldo, i.unidade)}</p>
-          <p className="text-xs text-muted tabular-nums">{i.custo_medio > 0 ? `${brl(i.valor_estoque)}` : <span className="text-danger">sem preço</span>}</p>
+          <p className={`font-semibold tabular-nums ${i.abaixo_minimo ? "text-danger" : ""}`}>{emEmbalagens(i.saldo, i) ?? qtd(i.saldo, i.unidade)}</p>
+          <p className="text-xs text-muted tabular-nums">{emEmbalagens(i.saldo, i) ? `${qtd(i.saldo, i.unidade)} · ` : ""}{i.custo_medio > 0 ? `${brl(i.valor_estoque)}` : <span className="text-danger">sem preço</span>}</p>
         </div>
         <Icone nome="seguir" className="h-4 w-4 shrink-0 text-muted" />
       </Link>

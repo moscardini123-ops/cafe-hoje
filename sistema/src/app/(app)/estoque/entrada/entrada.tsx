@@ -7,7 +7,7 @@ import { useAviso } from "@/components/aviso";
 import { Icone } from "@/components/icone";
 import { SeletorInsumo } from "@/components/seletor-insumo";
 import { EditorInsumo } from "@/components/editor-insumo";
-import { brl, numeroBR, qtd, type CodigoBarras, type ItemEstoque } from "@/lib/tipos";
+import { brl, embalagemTexto, numeroBR, qtd, type CodigoBarras, type ItemEstoque } from "@/lib/tipos";
 import { useEstoque } from "../use-estoque";
 
 const hojeISO = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
@@ -21,7 +21,8 @@ export function Entrada() {
   const router = useRouter();
   const [insumo, setInsumo] = useState<ItemEstoque | null>(null);
   const [quantidade, setQuantidade] = useState("");
-  const [modoCusto, setModoCusto] = useState<"total" | "unitario">("total");
+  const [modoCusto, setModoCusto] = useState<"total" | "unitario" | "embalagem">("total");
+  const [pacotes, setPacotes] = useState("");
   const [custo, setCusto] = useState("");
   const [validade, setValidade] = useState("");
   const [fornecedor, setFornecedor] = useState("");
@@ -32,15 +33,21 @@ export function Entrada() {
 
   const q = numeroBR(quantidade);
   const c = numeroBR(custo);
-  const custoUnitario = !isNaN(q) && q > 0 && !isNaN(c) ? (modoCusto === "total" ? c / q : c) : NaN;
+  const tamEmb = embalagem ?? (insumo?.embalagem_qtd && embalagemTexto(insumo) ? insumo.embalagem_qtd : null);
+  const custoUnitario = !isNaN(q) && q > 0 && !isNaN(c) ? (modoCusto === "total" ? c / q : modoCusto === "embalagem" && tamEmb ? c / tamEmb : c) : NaN;
 
   function escolher(i: ItemEstoque | null, cod?: CodigoBarras) {
     setInsumo(i);
-    setEmbalagem(cod?.embalagem_qtd ?? null);
-    if (i && cod?.embalagem_qtd) setQuantidade(String(cod.embalagem_qtd).replace(".", ","));
+    const emb = cod?.embalagem_qtd ?? (i?.embalagem_qtd && i && embalagemTexto(i) ? i.embalagem_qtd : null);
+    setEmbalagem(emb);
+    setPacotes("");
+    if (i && cod?.embalagem_qtd) { setQuantidade(String(cod.embalagem_qtd).replace(".", ",")); setPacotes("1"); }
     if (i) {
       if (i.validade_padrao_dias) setValidade(somaDias(i.validade_padrao_dias));
-      if (i.ultimo_custo && !custo) { setModoCusto("unitario"); setCusto(i.ultimo_custo.toFixed(2).replace(".", ",")); }
+      if (i.ultimo_custo && !custo) {
+        if (emb) { setModoCusto("embalagem"); setCusto((i.ultimo_custo * emb).toFixed(2).replace(".", ",")); }
+        else { setModoCusto("unitario"); setCusto(i.ultimo_custo.toFixed(2).replace(".", ",")); }
+      }
     }
   }
 
@@ -72,7 +79,7 @@ export function Entrada() {
       setUltimos((u) => [`${qtd(q, insumo.unidade)} de ${insumo.nome} por ${brl(c)}${modoCusto === "unitario" ? ` cada` : ""}`, ...u].slice(0, 5));
       avisar(`Entrada registrada: ${qtd(q, insumo.unidade)} de ${insumo.nome}.`);
       // Mantém fornecedor e nota (mesma compra), limpa o resto para o próximo item
-      setInsumo(null); setEmbalagem(null); setQuantidade(""); setCusto(""); setValidade(""); setFoto(null); setModoCusto("total");
+      setInsumo(null); setEmbalagem(null); setPacotes(""); setQuantidade(""); setCusto(""); setValidade(""); setFoto(null); setModoCusto("total");
     } catch (err) {
       avisar(err instanceof Error ? err.message : String(err), true);
     } finally {
@@ -95,24 +102,22 @@ export function Entrada() {
           <SeletorInsumo itens={itens} codigos={codigos} valor={insumo} aoEscolher={escolher} autoFocus aoCriar={gestor ? (nome, codigo) => setCriando({ nome, codigo }) : undefined} />
         </label>
 
+        {tamEmb && insumo && (
+          <label className="block space-y-1">
+            <span className="text-sm font-medium">Quantas {insumo.embalagem_nome ? insumo.embalagem_nome + "s" : "embalagens"}? <span className="text-muted">({embalagemTexto(insumo) ?? `${qtd(tamEmb, insumo.unidade)} cada`})</span></span>
+            <input className="campo text-lg" inputMode="decimal" placeholder="0" value={pacotes} onChange={(e) => { setPacotes(e.target.value); const n = numeroBR(e.target.value); if (!isNaN(n)) setQuantidade(String(+(n * tamEmb).toFixed(3)).replace(".", ",")); }} />
+          </label>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <label className="space-y-1">
-            <span className="text-sm font-medium">Quantidade {insumo && <span className="text-muted">({insumo.unidade})</span>}</span>
-            <input className="campo text-lg" inputMode="decimal" placeholder="0" value={quantidade} onChange={(e) => setQuantidade(e.target.value)} />
-            {embalagem && insumo && (
-              <span className="flex flex-wrap gap-1 text-xs">
-                <span className="text-muted">pacote de {qtd(embalagem, insumo.unidade)}:</span>
-                {[1, 2, 3, 6, 12].map((n) => (
-                  <button key={n} type="button" className="rounded-md border border-border px-1.5 py-0.5 hover:bg-background" onClick={() => setQuantidade(String(embalagem * n).replace(".", ","))}>{n}×</button>
-                ))}
-              </span>
-            )}
+            <span className="text-sm font-medium">{tamEmb ? "Total" : "Quantidade"} {insumo && <span className="text-muted">({insumo.unidade})</span>}</span>
+            <input className="campo text-lg" inputMode="decimal" placeholder="0" value={quantidade} onChange={(e) => { setQuantidade(e.target.value); setPacotes(""); }} />
           </label>
           <label className="space-y-1">
             <span className="flex items-center justify-between text-sm font-medium">
               Custo
-              <button type="button" className="text-xs text-primary hover:underline" onClick={() => setModoCusto(modoCusto === "total" ? "unitario" : "total")}>
-                {modoCusto === "total" ? "total da nota" : `por ${insumo?.unidade ?? "unidade"}`} ⇄
+              <button type="button" className="text-xs text-primary hover:underline" onClick={() => setModoCusto(modoCusto === "total" ? (tamEmb ? "embalagem" : "unitario") : modoCusto === "embalagem" ? "unitario" : "total")}>
+                {modoCusto === "total" ? "total da nota" : modoCusto === "embalagem" ? `por ${insumo?.embalagem_nome || "embalagem"}` : `por ${insumo?.unidade ?? "unidade"}`} ⇄
               </button>
             </span>
             <input className="campo text-lg" inputMode="decimal" placeholder="R$ 0,00" value={custo} onChange={(e) => setCusto(e.target.value)} />
