@@ -27,6 +27,12 @@ export async function chamarTelegram<T = unknown>(metodo: string, corpo?: Record
 /** Escapa texto para o modo HTML do Telegram. */
 export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+const LINHA = "━━━━━━━━━━━━━━━";
+/** Título padrão de toda mensagem do bot: emoji + TÍTULO em caixa alta (+ complemento) e uma linha separadora. */
+export function cabecalho(emoji: string, titulo: string, sub?: string) {
+  return `${emoji} <b>${esc(titulo.toUpperCase())}</b>${sub ? ` · ${esc(sub)}` : ""}\n${LINHA}\n`;
+}
+
 export type Botao = { texto: string; dado: string };
 
 export interface OpcoesEnvio {

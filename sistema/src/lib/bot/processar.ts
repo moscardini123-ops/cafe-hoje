@@ -4,7 +4,7 @@ import { brl, qtd } from "@/lib/tipos";
 import { interpretar, carregarLocais, type AcaoBot, type Imagem } from "./interpretar";
 import { transcrever, transcricaoConfigurada } from "./transcrever";
 import {
-  baixarArquivo, enviarAck, enviarMensagem, esc, mostrarDigitando, nomeDe, removerBotoes, responderClique,
+  baixarArquivo, cabecalho, enviarAck, enviarMensagem, esc, mostrarDigitando, nomeDe, removerBotoes, responderClique,
   type Botao, type CallbackTelegram, type MensagemTelegram, type OpcoesEnvio, type UpdateTelegram,
 } from "./telegram";
 
@@ -22,7 +22,7 @@ const NAO = /^(n[aã]o|cancela|cancelar|esquece|deixa|para|errado|❌)[.! ]*$/i;
 const DESFAZ = /^(desfaz|desfazer|desfaça|reverte|reverter|volta atr[aá]s|apaga (o|a|esse|essa) [uú]ltim)/i;
 const BOTOES_CONFIRMAR: Botao[][] = [[{ texto: "✅ Registrar", dado: "sim" }, { texto: "❌ Cancelar", dado: "nao" }]];
 
-const AJUDA = `Oi! Eu cuido do estoque do Café da Mantiqueira. É só me escrever (ou mandar áudio) do seu jeito:
+const AJUDA = `${cabecalho("🤖", "Como me usar")}Oi! Eu cuido do estoque do Café da Mantiqueira. É só me escrever (ou mandar áudio) do seu jeito:
 
 🛒 <b>Comprei</b> 10 latas de Nescau 395 g, paguei R$ 180
 🧾 <b>Foto da nota</b>: eu leio os itens e proponho a compra
@@ -56,7 +56,7 @@ export async function processarUpdate(update: UpdateTelegram) {
   const responderA = grupo ? msg.message_id : undefined;
   if (!u.perfil_id) {
     if (grupo && !msg.text && !msg.photo && !msg.voice) return;
-    await enviarMensagem(chat_id, `Oi${nome ? ", " + esc(nome.split(" ")[0]) : ""}! Eu sou o assistente de estoque do Café da Mantiqueira, mas ${grupo ? "essa pessoa" : "você"} ainda não foi liberad${grupo ? "a" : "o"} para registrar.\n\nQuem administra o sistema libera em <b>Configurações → Telegram</b> o número:\n<code>${remetente}</code>`, { responderA });
+    await enviarMensagem(chat_id, `${cabecalho("🔒", "Acesso")}Oi${nome ? ", " + esc(nome.split(" ")[0]) : ""}! Eu sou o assistente de estoque do Café da Mantiqueira, mas ${grupo ? "essa pessoa" : "você"} ainda não foi liberad${grupo ? "a" : "o"} para registrar.\n\nQuem administra o sistema libera em <b>Configurações → Telegram</b> o número:\n<code>${remetente}</code>`, { responderA });
     return;
   }
 
@@ -71,7 +71,7 @@ export async function processarUpdate(update: UpdateTelegram) {
     let prefixo = "";
     if (msg.voice || msg.audio) {
       if (!transcricaoConfigurada()) {
-        await enviarMensagem(chat_id, "Ainda não consigo ouvir áudio: falta configurar a transcrição no sistema. Pode me escrever?", env);
+        await enviarMensagem(chat_id, `${cabecalho("🎧", "Áudio")}Ainda não consigo ouvir áudio: falta configurar a transcrição no sistema. Pode me escrever?`, env);
         return;
       }
       env.ack = await enviarAck(chat_id, "🎧 Ouvindo o áudio, um instante…", responderA);
@@ -79,7 +79,7 @@ export async function processarUpdate(update: UpdateTelegram) {
       const { bytes } = await baixarArquivo(a.file_id);
       texto = await transcrever(bytes, a.mime_type ?? "audio/ogg");
       if (!texto) {
-        await enviarMensagem(chat_id, "Não entendi o áudio, ficou mudo para mim. Pode repetir?", env);
+        await enviarMensagem(chat_id, `${cabecalho("🎧", "Áudio")}Não entendi o áudio, ficou mudo para mim. Pode repetir?`, env);
         return;
       }
       prefixo = `🎤 <i>${esc(texto)}</i>\n\n`;
@@ -108,7 +108,7 @@ export async function processarUpdate(update: UpdateTelegram) {
   } catch (e) {
     console.error("bot telegram", e);
     const m = e instanceof Error ? e.message : String(e);
-    await enviarMensagem(chat_id, `Ops, deu um problema aqui do meu lado e não registrei nada. Tenta de novo daqui a pouco.\n<i>${esc(m).slice(0, 300)}</i>`, env);
+    await enviarMensagem(chat_id, `${cabecalho("⚠️", "Deu problema")}Ops, deu um problema aqui do meu lado e não registrei nada. Tenta de novo daqui a pouco.\n<i>${esc(m).slice(0, 300)}</i>`, env);
   }
 }
 
@@ -140,14 +140,14 @@ async function processarClique(cq: CallbackTelegram, update_id: number) {
   const env: OpcoesEnvio = { ack: null };
   try {
     if (cq.data === "desfazer") { env.ack = await enviarAck(chat_id, "⏳ Desfazendo…"); return await desfazer(supabase, conversa, chat_id, env); }
-    if (cq.data === "manter") return void (await enviarMensagem(chat_id, "Beleza, deixei como estava."));
-    if (!conversa.pendente) return void (await enviarMensagem(chat_id, "Esse pedido já foi resolvido."));
+    if (cq.data === "manter") return void (await enviarMensagem(chat_id, `${cabecalho("↩️", "Desfazer")}Beleza, deixei como estava.`));
+    if (!conversa.pendente) return void (await enviarMensagem(chat_id, `${cabecalho("ℹ️", "Aviso")}Esse pedido já foi resolvido.`));
     if (cq.data === "compra_faltas") return await mostrarCompraDoPlano(supabase, conversa, chat_id, env);
     if (cq.data === "sim") { env.ack = await enviarAck(chat_id, "⏳ Registrando…"); return await confirmar(supabase, conversa, "sim", chat_id, env); }
     if (cq.data === "nao") return await cancelar(supabase, conversa, "não", chat_id, env);
   } catch (e) {
     const m = e instanceof Error ? e.message : String(e);
-    await enviarMensagem(chat_id, `Ops, deu um problema: <i>${esc(m).slice(0, 300)}</i>`, env);
+    await enviarMensagem(chat_id, `${cabecalho("⚠️", "Deu problema")}Ops, deu um problema: <i>${esc(m).slice(0, 300)}</i>`, env);
   }
 }
 
@@ -156,43 +156,43 @@ async function confirmar(supabase: SupabaseClient, conversa: Conversa, texto: st
   try {
     const { texto: resumo, em } = await aplicar(supabase, conversa.pendente!);
     const ultimo: UltimoRegistro | null = em ? { em, perfil_id: conversa.pendente!.perfil_id, autor: conversa.pendente!.autor, resumo } : conversa.ultimo_registro;
-    await salvarConversa(supabase, chat_id, null, [...conversa.historico, h("usuario", texto), h("bot", resumo)], ultimo);
+    await salvarConversa(supabase, chat_id, null, [...conversa.historico, h("usuario", texto), h("bot", semHtml(resumo))], ultimo);
     await enviarMensagem(chat_id, resumo + (em ? `\n\n<i>Errou algo? Mande "desfaz".</i>` : ""), env);
   } catch (e) {
     const m = e instanceof Error ? e.message : String(e);
-    await enviarMensagem(chat_id, `Não consegui registrar: <i>${esc(m).slice(0, 300)}</i>\nO pedido continua aqui; pode tentar de novo ou cancelar.`, { ...env, botoes: BOTOES_CONFIRMAR });
+    await enviarMensagem(chat_id, `${cabecalho("⚠️", "Não registrei")}Não consegui registrar: <i>${esc(m).slice(0, 300)}</i>\nO pedido continua aqui; pode tentar de novo ou cancelar.`, { ...env, botoes: BOTOES_CONFIRMAR });
   }
 }
 
 async function cancelar(supabase: SupabaseClient, conversa: Conversa, texto: string, chat_id: number, env: OpcoesEnvio = {}) {
   await salvarConversa(supabase, chat_id, null, [...conversa.historico, h("usuario", texto), h("bot", "Cancelado.")]);
-  await enviarMensagem(chat_id, "Tudo bem, não registrei nada. Se quiser, me escreve de novo como foi.", env);
+  await enviarMensagem(chat_id, `${cabecalho("🚫", "Cancelado")}Tudo bem, não registrei nada. Se quiser, me escreve de novo como foi.`, env);
 }
 
 // ---------- Desfazer ----------
 async function proporDesfazer(supabase: SupabaseClient, conversa: Conversa, texto: string, chat_id: number, env: OpcoesEnvio = {}) {
   const ur = conversa.ultimo_registro;
-  if (!ur) return void (await enviarMensagem(chat_id, "Não tenho nenhum lançamento recente desta conversa para desfazer.", env));
+  if (!ur) return void (await enviarMensagem(chat_id, `${cabecalho("↩️", "Desfazer")}Não tenho nenhum lançamento recente desta conversa para desfazer.`, env));
   const em = new Date(ur.em);
   const { data: movs } = await supabase.from("movimentos").select("tipo, motivo, quantidade, insumos(nome, unidade)")
     .eq("criado_por", ur.perfil_id).gte("criado_em", new Date(em.getTime() - 2000).toISOString()).lte("criado_em", new Date(em.getTime() + 2000).toISOString());
   type Mv = { tipo: string; motivo: string; quantidade: number; insumos: { nome: string; unidade: string } | null };
   const lista = ((movs ?? []) as unknown as Mv[]).map((m) => `• ${m.tipo === "entrada" ? "entrada" : "saída"} de ${esc(m.insumos?.nome ?? "?")}: ${qtd(Number(m.quantidade), m.insumos?.unidade)} (${m.motivo.replace(/_/g, " ")})`);
-  if (!lista.length) return void (await enviarMensagem(chat_id, "O último lançamento já não existe mais (talvez já tenha sido desfeito).", env));
+  if (!lista.length) return void (await enviarMensagem(chat_id, `${cabecalho("↩️", "Desfazer")}O último lançamento já não existe mais (talvez já tenha sido desfeito).`, env));
   await salvarConversa(supabase, chat_id, conversa.pendente, [...conversa.historico, h("usuario", texto), h("bot", "Propus desfazer o último lançamento.")], ur);
-  await enviarMensagem(chat_id, `Vou desfazer isto, feito ${new Date(ur.em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}:\n${lista.join("\n")}\n\nConfirma?`, {
+  await enviarMensagem(chat_id, `${cabecalho("↩️", "Desfazer o último lançamento")}Feito ${new Date(ur.em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}:\n${lista.join("\n")}\n\nConfirma?`, {
     ...env, botoes: [[{ texto: "↩️ Desfazer", dado: "desfazer" }, { texto: "Deixar como está", dado: "manter" }]],
   });
 }
 
 async function desfazer(supabase: SupabaseClient, conversa: Conversa, chat_id: number, env: OpcoesEnvio = {}) {
   const ur = conversa.ultimo_registro;
-  if (!ur) return void (await enviarMensagem(chat_id, "Não há nada para desfazer.", env));
+  if (!ur) return void (await enviarMensagem(chat_id, `${cabecalho("↩️", "Desfazer")}Não há nada para desfazer.`, env));
   const { data, error } = await supabase.rpc("bot_desfazer", { p_usuario: ur.perfil_id, p_em: ur.em });
   if (error) throw new Error(error.message);
   const itens = data as { insumo: string; tipo: string; quantidade: number; unidade: string }[];
-  const texto = itens.length ? `↩️ Desfeito:\n${itens.map((i) => `• ${esc(i.insumo)}: ${qtd(Number(i.quantidade), i.unidade)} (${i.tipo})`).join("\n")}` : "Não havia mais nada para desfazer.";
-  await salvarConversa(supabase, chat_id, conversa.pendente, [...conversa.historico, h("bot", texto)], null);
+  const texto = itens.length ? `${cabecalho("↩️", "Desfeito")}${itens.map((i) => `• ${esc(i.insumo)}: ${qtd(Number(i.quantidade), i.unidade)} (${i.tipo})`).join("\n")}` : `${cabecalho("↩️", "Desfazer")}Não havia mais nada para desfazer.`;
+  await salvarConversa(supabase, chat_id, conversa.pendente, [...conversa.historico, h("bot", semHtml(texto))], null);
   await enviarMensagem(chat_id, texto, env);
 }
 
@@ -207,7 +207,7 @@ async function responderProposta(
   const planos = r.acoes.filter((a) => a.tipo === "planejamento");
   if (planos.length && r.perguntas.length === 0) {
     const { texto, faltas } = await calcularPlano(supabase, u, planos);
-    let saida = prefixo + esc(r.resposta) + "\n\n" + texto;
+    let saida = cabecalho("📅", "Planejamento de produção") + prefixo + esc(r.resposta) + "\n\n" + texto;
     let pendente: Pendente | null = conversa.pendente;
     let botoes: Botao[][] | undefined;
     if (faltas.length) {
@@ -220,7 +220,10 @@ async function responderProposta(
     return;
   }
 
-  let saida = prefixo + esc(r.resposta);
+  const titulo = r.acoes.length && r.perguntas.length === 0 ? cabecalho("📝", "Conferir lançamento", nota ? "nota" : undefined)
+    : r.perguntas.length ? cabecalho("❓", "Preciso de uma informação")
+    : cabecalho("💬", "Resposta");
+  let saida = titulo + prefixo + esc(r.resposta);
   let pendente: Pendente | null = null;
   let botoes: Botao[][] | undefined;
   if (r.acoes.length && r.perguntas.length === 0) {
@@ -283,10 +286,11 @@ async function mostrarCompraDoPlano(supabase: SupabaseClient, conversa: Conversa
   const p = conversa.pendente!;
   const pendente: Pendente = { ...p, rascunho: false };
   await salvarConversa(supabase, chat_id, pendente, [...conversa.historico, h("bot", `Compra montada a partir do planejamento.\n[ações propostas: ${JSON.stringify(pendente.acoes)}]`)]);
-  await enviarMensagem(chat_id, `Compra do que falta (sem valores por enquanto; se souber, me diga os preços):\n\n${await resumirAcoes(supabase, pendente.acoes)}\n\nConfira as quantidades. Pode me corrigir por mensagem ("tira o fermento", "farinha só 2 kg") ou registrar.`, { ...env, botoes: BOTOES_CONFIRMAR });
+  await enviarMensagem(chat_id, `${cabecalho("🛒", "Compra do que falta")}Sem valores por enquanto; se souber, me diga os preços.\n\n${await resumirAcoes(supabase, pendente.acoes)}\n\nConfira as quantidades. Pode me corrigir por mensagem ("tira o fermento", "farinha só 2 kg") ou registrar.`, { ...env, botoes: BOTOES_CONFIRMAR });
 }
 
 const h = (papel: "usuario" | "bot", texto: string) => ({ papel, texto, em: new Date().toISOString() });
+const semHtml = (t: string) => t.replace(/<[^>]+>/g, "").replace(/━+\n/g, "");
 
 async function salvarConversa(supabase: SupabaseClient, chat_id: number, pendente: Pendente | null, historico: Conversa["historico"], ultimo_registro?: UltimoRegistro | null) {
   await supabase.from("telegram_conversas").upsert(
@@ -385,7 +389,7 @@ async function aplicar(supabase: SupabaseClient, p: Pendente): Promise<{ texto: 
       ...(a.cadastro ?? {}),
     });
   }
-  if (!prontas.length) return { texto: "Nada para registrar.", em: null };
+  if (!prontas.length) return { texto: `${cabecalho("ℹ️", "Aviso")}Nada para registrar.`, em: null };
   const { data, error } = await supabase.rpc("bot_aplicar", { p_usuario: p.perfil_id, p_acoes: prontas });
   if (error) throw new Error(error.message);
   type Item = { insumo: string; unidade: string; quantidade: number; faltou: number };
@@ -407,7 +411,7 @@ async function aplicar(supabase: SupabaseClient, p: Pendente): Promise<{ texto: 
     await supabase.from("notas_pendentes").update({ processada_em: new Date().toISOString(), processada_por: p.perfil_id }).eq("id", p.nota_id);
   }
   const em = resultados.find((r) => r.ok && r.em && !["pedido", "cancelar_pedido", "cadastro"].includes(r.tipo ?? ""))?.em ?? null;
-  return { texto: `${todosOk ? "Registrado!" : "Registrei o que deu:"}\n${linhas.join("\n")}`, em };
+  return { texto: `${cabecalho("✅", todosOk ? "Registrado" : "Registrado em parte")}${linhas.join("\n")}`, em };
 }
 
 /** Foto: guarda na Caixa de notas e tenta ler os itens para propor a compra. */

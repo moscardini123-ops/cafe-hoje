@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { criarClienteServidor } from "@/lib/supabase/server";
 import { chamarTelegram } from "@/lib/bot/telegram";
 import { PAPEIS, type Papel } from "@/lib/tipos";
-import { liberarChat, registrarWebhook, removerChat, testarAvisos, testarLembrete, testarSemanal } from "./acoes";
+import { liberarChat, registrarWebhook, removerChat, salvarGrupo, testarAvisos, testarLembrete, testarSemanal } from "./acoes";
 
 export const metadata = { title: "Bot do Telegram" };
 
@@ -27,7 +27,7 @@ async function Aviso({ searchParams }: { searchParams: Promise<{ msg?: string }>
 }
 
 interface ChatTelegram { chat_id: number; nome_telegram: string; perfil_id: string | null; local_padrao: string | null; ultimo_contato: string; avisos: boolean; lembrete_contagem: boolean }
-interface Grupo { chat_id: number; titulo: string; atualizado_em: string }
+interface Grupo { chat_id: number; titulo: string; atualizado_em: string; local_padrao: string | null; avisos: boolean; lembrete_contagem: boolean }
 
 async function Conteudo() {
   const supabase = await criarClienteServidor();
@@ -35,7 +35,7 @@ async function Conteudo() {
     supabase.from("telegram_usuarios").select("*").order("ultimo_contato", { ascending: false }),
     supabase.from("perfis").select("id, nome, papel").eq("ativo", true).order("nome"),
     supabase.from("locais").select("id, nome").eq("ativo", true).order("ordem"),
-    supabase.from("telegram_conversas").select("chat_id, titulo, atualizado_em").neq("tipo", "private").order("atualizado_em", { ascending: false }),
+    supabase.from("telegram_conversas").select("chat_id, titulo, atualizado_em, local_padrao, avisos, lembrete_contagem").neq("tipo", "private").order("atualizado_em", { ascending: false }),
   ]);
 
   const variaveis = {
@@ -140,15 +140,36 @@ async function Conteudo() {
         <h2 className="font-semibold">3. Grupo da equipe</h2>
         <p className="text-sm text-muted">Dá para usar o bot num grupo (você, sua mãe e o bot): cada registro entra em nome de quem escreveu e todo mundo acompanha. No @BotFather mande <code>/setprivacy</code>, escolha o bot e <b>Disable</b>, para ele ler as mensagens do grupo; depois crie o grupo e adicione o bot. Se o bot já estava no grupo, remova e adicione de novo.</p>
         {!!grupos?.length && (
-          <ul className="text-sm">
-            {(grupos as Grupo[]).map((g) => <li key={g.chat_id}>• {g.titulo || "(grupo sem nome)"} <span className="text-xs text-muted">#{g.chat_id}</span></li>)}
+          <ul className="divide-y divide-border">
+            {(grupos as Grupo[]).map((g) => (
+              <li key={g.chat_id} className="py-3">
+                <form action={salvarGrupo} className="grid gap-2 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+                  <input type="hidden" name="chat_id" value={g.chat_id} />
+                  <div className="min-w-0">
+                    <p className="font-medium truncate">{g.titulo || "(grupo sem nome)"} <span className="text-xs text-muted">#{g.chat_id}</span></p>
+                    <p className="text-xs text-muted">última mensagem {new Date(g.atualizado_em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</p>
+                  </div>
+                  <label className="text-xs text-muted">Unidade do grupo
+                    <select name="local_padrao" defaultValue={g.local_padrao ?? ""} className="campo mt-1 block">
+                      <option value="">padrão (Casa)</option>
+                      {locais?.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+                    </select>
+                  </label>
+                  <button className="botao-primario">Salvar</button>
+                  <div className="flex flex-col gap-1 text-xs text-muted sm:col-span-3">
+                    <label className="flex items-center gap-2"><input type="checkbox" name="avisos" defaultChecked={g.avisos} /> O grupo recebe o resumo diário e o resumo da semana</label>
+                    <label className="flex items-center gap-2"><input type="checkbox" name="lembrete_contagem" defaultChecked={g.lembrete_contagem} /> O grupo recebe o lembrete de contagem na segunda-feira (dos itens da unidade acima)</label>
+                  </div>
+                </form>
+              </li>
+            ))}
           </ul>
         )}
       </section>
 
       <section className="rounded-xl border border-border bg-card p-4 space-y-3">
         <h2 className="font-semibold">4. Avisos automáticos</h2>
-        <p className="text-sm text-muted">Todo dia às 8h o sistema manda para quem marcou acima um resumo com vencidos, vencendo em 7 dias, abaixo do mínimo e notas pendentes (só se houver algo). Na segunda vai também o lembrete de contagem, e no domingo o resumo da semana (compras, produção, desperdício, transferências, diferenças de contagem). Precisa de <code>CRON_SECRET</code> na Vercel.</p>
+        <p className="text-sm text-muted">Todo dia às 8h o sistema manda para as pessoas e grupos marcados acima um resumo com vencidos, vencendo em 7 dias, abaixo do mínimo e notas pendentes (só se houver algo). Na segunda vai também o lembrete de contagem, e no domingo o resumo da semana (compras, produção, desperdício, transferências, diferenças de contagem). Precisa de <code>CRON_SECRET</code> na Vercel.</p>
         <div className="flex flex-wrap gap-2">
           <form action={testarAvisos}><button className="botao-secundario">Enviar resumo agora (teste)</button></form>
           <form action={testarLembrete}><button className="botao-secundario">Enviar lembrete agora (teste)</button></form>

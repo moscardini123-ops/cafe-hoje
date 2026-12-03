@@ -1,16 +1,17 @@
 import { criarClienteAdmin } from "@/lib/supabase/admin";
 import { qtd } from "@/lib/tipos";
 import { carregarLocais } from "./interpretar";
-import { enviarMensagem, esc } from "./telegram";
+import { cabecalho, enviarMensagem, esc } from "./telegram";
 
 interface Linha {
   id: string; nome: string; marca: string; unidade: string; embalagem_qtd: number | null; embalagem_nome: string; estoque_minimo: number; contar_semanal: boolean;
   local_id: string; local_nome: string; saldo: number; valor_estoque: number; proximo_vencimento: string | null; qtd_vencida: number; qtd_vencendo_7d: number; abaixo_minimo: boolean;
 }
-interface Destinatario { chat_id: number; nome_telegram: string | null; perfil_id: string | null; local_padrao: string | null; avisos: boolean; lembrete_contagem: boolean }
+interface Destinatario { chat_id: number; nome_telegram: string | null; perfil_id: string | null; local_padrao: string | null; avisos: boolean; lembrete_contagem: boolean; grupo?: boolean }
 export interface FalhaEnvio { chat_id: number; nome: string; erro: string }
 
 const dataBR = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
+const hojeBR = () => new Date().toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" }).replace(".", "");
 const emb = (q: number, l: Linha) => (l.embalagem_qtd && l.embalagem_qtd > 0 && !(l.embalagem_qtd === 1 && ["un", "pct", "cx"].includes(l.unidade))
   ? `${Number((q / l.embalagem_qtd).toFixed(1)).toLocaleString("pt-BR")} ${l.embalagem_nome || "emb."}${q / l.embalagem_qtd !== 1 ? "s" : ""} (${qtd(q, l.unidade)})`
   : qtd(q, l.unidade));
@@ -26,13 +27,19 @@ export function ehSegunda() {
 /** Rotina diária: avisos de estoque para quem pediu e, na segunda, lembrete de contagem. */
 export async function rodarRotina(opts: { forcarLembrete?: boolean; soAvisos?: boolean; soLembrete?: boolean; soSemanal?: boolean; forcarSemanal?: boolean; forcarAvisos?: boolean } = {}) {
   const supabase = criarClienteAdmin();
-  const [{ data: dest }, { data: linhas }, locais, { count: notas }] = await Promise.all([
+  const [{ data: dest }, { data: grupos }, { data: linhas }, locais, { count: notas }] = await Promise.all([
     supabase.from("telegram_usuarios").select("chat_id, nome_telegram, perfil_id, local_padrao, avisos, lembrete_contagem").not("perfil_id", "is", null),
+    supabase.from("telegram_conversas").select("chat_id, titulo, local_padrao, avisos, lembrete_contagem").neq("tipo", "private"),
     supabase.from("v_estoque_local").select("id, nome, marca, unidade, embalagem_qtd, embalagem_nome, estoque_minimo, contar_semanal, local_id, local_nome, saldo, valor_estoque, proximo_vencimento, qtd_vencida, qtd_vencendo_7d, abaixo_minimo").eq("ativo", true).order("nome"),
     carregarLocais(supabase),
     supabase.from("notas_pendentes").select("id", { count: "exact", head: true }).is("processada_em", null),
   ]);
-  const destinatarios = (dest ?? []) as Destinatario[];
+  // Pessoas liberadas (chat privado) + grupos da equipe que pediram avisos.
+  const destinatarios: Destinatario[] = [
+    ...((dest ?? []) as Destinatario[]),
+    ...((grupos ?? []) as { chat_id: number; titulo: string; local_padrao: string | null; avisos: boolean; lembrete_contagem: boolean }[])
+      .map((g) => ({ chat_id: g.chat_id, nome_telegram: g.titulo || "grupo", perfil_id: null, local_padrao: g.local_padrao, avisos: g.avisos, lembrete_contagem: g.lembrete_contagem, grupo: true })),
+  ];
   const todas = (linhas ?? []) as Linha[];
   const casa = (locais.find((l) => l.padrao) ?? locais[0])?.id;
   let avisosEnviados = 0, lembretesEnviados = 0, semanaisEnviados = 0, semAvisos = false;
@@ -74,8 +81,8 @@ export async function rodarRotina(opts: { forcarLembrete?: boolean; soAvisos?: b
     if (!blocos.length) semAvisos = true;
     if (blocos.length || opts.forcarAvisos) {
       const texto = blocos.length
-        ? `Bom dia! Resumo do estoque de hoje:\n\n${blocos.join("\n\n")}`
-        : "Tudo em ordem por aqui: nada vencido, nada vencendo nos próximos 7 dias e nada abaixo do mínimo. 👍";
+        ? `${cabecalho("📣", "Resumo do estoque", hojeBR())}Bom dia! Isto pede atenção hoje:\n\n${blocos.join("\n\n")}`
+        : `${cabecalho("✅", "Tudo em ordem", hojeBR())}Nada vencido, nada vencendo nos próximos 7 dias e nada abaixo do mínimo. 👍`;
       for (const d of destinatarios.filter((d) => d.avisos)) {
         if (await enviar(d, texto)) avisosEnviados++;
       }
@@ -92,7 +99,7 @@ export async function rodarRotina(opts: { forcarLembrete?: boolean; soAvisos?: b
       if (!itens.length) itens = [...doLocal].filter((l) => Number(l.saldo) > 0).sort((a, b) => Number(b.valor_estoque) - Number(a.valor_estoque)).slice(0, 8);
       if (!itens.length) continue;
       const lista = itens.map((l) => `• ${esc(l.nome)}${l.marca ? ` ${esc(l.marca)}` : ""}${l.embalagem_qtd && l.embalagem_nome ? ` (${esc(l.embalagem_nome)}s)` : ` (${l.unidade})`}`).join("\n");
-      if (await enviar(d, `Bom dia! Hoje é dia de contar os itens mais importantes em <b>${esc(nomeLocal)}</b>:\n\n${lista}\n\nÉ só me responder, por exemplo: "Contei: Nescau 12 latas, café 3 kg". Pode ser por áudio.`)) lembretesEnviados++;
+      if (await enviar(d, `${cabecalho("📋", "Hora da contagem", nomeLocal)}Bom dia! Hoje é dia de contar os itens mais importantes de <b>${esc(nomeLocal)}</b>:\n\n${lista}\n\nÉ só me responder, por exemplo: "Contei: Nescau 12 latas, café 3 kg". Pode ser por áudio.`)) lembretesEnviados++;
     }
   }
   return {
@@ -106,6 +113,7 @@ export async function rodarRotina(opts: { forcarLembrete?: boolean; soAvisos?: b
 /** A semana do estoque em números: compras, desperdício, produção, transferências, diferenças de contagem, itens que mais saíram. */
 async function resumoSemanal(supabase: ReturnType<typeof criarClienteAdmin>, locais: { id: string; nome: string }[]) {
   const desde = new Date(Date.now() - 7 * 86400e3).toISOString();
+  const periodo = `${dataBR(desde).slice(0, 5)} a ${dataBR(new Date().toISOString()).slice(0, 5)}`;
   const { data } = await supabase.from("movimentos").select("tipo, motivo, quantidade, custo_unitario, local_id, insumo_id, insumos(nome, unidade)").gte("criado_em", desde);
   type M = { tipo: string; motivo: string; quantidade: number; custo_unitario: number; local_id: string; insumo_id: string; insumos: { nome: string; unidade: string } | null };
   const m = (data ?? []) as unknown as M[];
@@ -124,7 +132,7 @@ async function resumoSemanal(supabase: ReturnType<typeof criarClienteAdmin>, loc
   const top = [...saidas.values()].sort((a, b) => b.v - a.v).slice(0, 5);
   const sobras = conta((x) => x.motivo === "ajuste_entrada"); const faltas = conta((x) => x.motivo === "ajuste_saida");
   const blocos = [
-    `📅 <b>A semana do estoque</b>`,
+    cabecalho("📅", "A semana do estoque", periodo).trimEnd(),
     `🛒 Compras: ${brl(valor((x) => x.motivo === "compra"))} em ${conta((x) => x.motivo === "compra")} lançamentos${porLocal((x) => x.motivo === "compra") ? ` (${porLocal((x) => x.motivo === "compra")})` : ""}`,
     `👩‍🍳 Produção: ${brl(valor((x) => x.motivo === "producao"))} em insumos`,
     `🗑 Desperdício: ${brl(valor((x) => x.motivo === "desperdicio"))}${valor((x) => x.motivo === "consumo_equipe") > 0 ? ` · equipe ${brl(valor((x) => x.motivo === "consumo_equipe"))}` : ""}`,
