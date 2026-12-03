@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { criarClienteServidor } from "@/lib/supabase/server";
 import { chamarTelegram, segredoWebhook } from "@/lib/bot/telegram";
-import { rodarRotina } from "@/lib/bot/rotina";
+import { rodarRotina, type FalhaEnvio } from "@/lib/bot/rotina";
 
 async function exigirGestor() {
   const supabase = await criarClienteServidor();
@@ -48,6 +48,13 @@ export async function registrarWebhook() {
   revalidatePath("/configuracoes/telegram");
 }
 
+function explicarFalhas(falhas: FalhaEnvio[]) {
+  if (!falhas.length) return "";
+  return " Não chegou para " + falhas.map((f) => f.erro.includes("can't initiate conversation")
+    ? `${f.nome} (precisa abrir o bot no Telegram e mandar um "oi" uma vez; o Telegram não deixa o bot puxar conversa)`
+    : `${f.nome} (${f.erro})`).join("; ") + ".";
+}
+
 function voltarCom(msg: string): never {
   revalidatePath("/configuracoes/telegram");
   redirect(`/configuracoes/telegram?msg=${encodeURIComponent(msg)}`);
@@ -58,7 +65,7 @@ export async function testarAvisos() {
   const r = await rodarRotina({ soAvisos: true, forcarAvisos: true });
   voltarCom(r.destinatarios === 0 || !r.comAvisos
     ? "Ninguém está marcado para receber avisos. Marque \"Recebe avisos\" em algum chat acima."
-    : `Resumo enviado para ${r.avisosEnviados} chat${r.avisosEnviados === 1 ? "" : "s"}${r.semAvisos ? " (hoje não há nada a avisar; foi a mensagem de \"tudo em ordem\")" : ""}.`);
+    : `Resumo enviado para ${r.avisosEnviados} chat${r.avisosEnviados === 1 ? "" : "s"}${r.semAvisos ? " (hoje não há nada a avisar; foi a mensagem de \"tudo em ordem\")" : ""}.${explicarFalhas(r.falhas)}`);
 }
 
 export async function testarLembrete() {
@@ -66,7 +73,7 @@ export async function testarLembrete() {
   const r = await rodarRotina({ soLembrete: true, forcarLembrete: true });
   voltarCom(!r.comLembrete
     ? "Ninguém está marcado para receber o lembrete de contagem. Marque \"Lembrete de contagem\" em algum chat acima."
-    : `Lembrete enviado para ${r.lembretesEnviados} chat${r.lembretesEnviados === 1 ? "" : "s"}.`);
+    : `Lembrete enviado para ${r.lembretesEnviados} chat${r.lembretesEnviados === 1 ? "" : "s"}.${explicarFalhas(r.falhas)}`);
 }
 
 export async function testarSemanal() {
@@ -74,5 +81,5 @@ export async function testarSemanal() {
   const r = await rodarRotina({ soSemanal: true, forcarSemanal: true });
   voltarCom(!r.comAvisos
     ? "Ninguém está marcado para receber avisos. Marque \"Recebe avisos\" em algum chat acima."
-    : `Resumo da semana enviado para ${r.semanaisEnviados} chat${r.semanaisEnviados === 1 ? "" : "s"}.`);
+    : `Resumo da semana enviado para ${r.semanaisEnviados} chat${r.semanaisEnviados === 1 ? "" : "s"}.${explicarFalhas(r.falhas)}`);
 }

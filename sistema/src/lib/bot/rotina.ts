@@ -7,7 +7,8 @@ interface Linha {
   id: string; nome: string; marca: string; unidade: string; embalagem_qtd: number | null; embalagem_nome: string; estoque_minimo: number; contar_semanal: boolean;
   local_id: string; local_nome: string; saldo: number; valor_estoque: number; proximo_vencimento: string | null; qtd_vencida: number; qtd_vencendo_7d: number; abaixo_minimo: boolean;
 }
-interface Destinatario { chat_id: number; perfil_id: string | null; local_padrao: string | null; avisos: boolean; lembrete_contagem: boolean }
+interface Destinatario { chat_id: number; nome_telegram: string | null; perfil_id: string | null; local_padrao: string | null; avisos: boolean; lembrete_contagem: boolean }
+export interface FalhaEnvio { chat_id: number; nome: string; erro: string }
 
 const dataBR = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
 const emb = (q: number, l: Linha) => (l.embalagem_qtd && l.embalagem_qtd > 0 && !(l.embalagem_qtd === 1 && ["un", "pct", "cx"].includes(l.unidade))
@@ -26,7 +27,7 @@ export function ehSegunda() {
 export async function rodarRotina(opts: { forcarLembrete?: boolean; soAvisos?: boolean; soLembrete?: boolean; soSemanal?: boolean; forcarSemanal?: boolean; forcarAvisos?: boolean } = {}) {
   const supabase = criarClienteAdmin();
   const [{ data: dest }, { data: linhas }, locais, { count: notas }] = await Promise.all([
-    supabase.from("telegram_usuarios").select("chat_id, perfil_id, local_padrao, avisos, lembrete_contagem").not("perfil_id", "is", null),
+    supabase.from("telegram_usuarios").select("chat_id, nome_telegram, perfil_id, local_padrao, avisos, lembrete_contagem").not("perfil_id", "is", null),
     supabase.from("v_estoque_local").select("id, nome, marca, unidade, embalagem_qtd, embalagem_nome, estoque_minimo, contar_semanal, local_id, local_nome, saldo, valor_estoque, proximo_vencimento, qtd_vencida, qtd_vencendo_7d, abaixo_minimo").eq("ativo", true).order("nome"),
     carregarLocais(supabase),
     supabase.from("notas_pendentes").select("id", { count: "exact", head: true }).is("processada_em", null),
@@ -35,13 +36,25 @@ export async function rodarRotina(opts: { forcarLembrete?: boolean; soAvisos?: b
   const todas = (linhas ?? []) as Linha[];
   const casa = (locais.find((l) => l.padrao) ?? locais[0])?.id;
   let avisosEnviados = 0, lembretesEnviados = 0, semanaisEnviados = 0, semAvisos = false;
+  const falhas: FalhaEnvio[] = [];
+  /** Envia sem derrubar a rotina: o Telegram recusa quando a pessoa nunca abriu o bot no privado. */
+  const enviar = async (d: Destinatario, texto: string) => {
+    try {
+      await enviarMensagem(d.chat_id, texto);
+      return true;
+    } catch (e) {
+      const erro = e instanceof Error ? e.message : String(e);
+      if (!falhas.some((f) => f.chat_id === d.chat_id)) falhas.push({ chat_id: d.chat_id, nome: d.nome_telegram || String(d.chat_id), erro });
+      console.error(`Telegram: não enviou para ${d.chat_id}: ${erro}`);
+      return false;
+    }
+  };
 
   // ---- Resumo da semana (domingo) ----
   if (!opts.soAvisos && !opts.soLembrete && (opts.forcarSemanal || ehDomingo())) {
     const texto = await resumoSemanal(supabase, locais);
     for (const d of destinatarios.filter((d) => d.avisos)) {
-      await enviarMensagem(d.chat_id, texto);
-      semanaisEnviados++;
+      if (await enviar(d, texto)) semanaisEnviados++;
     }
   }
 
@@ -64,8 +77,7 @@ export async function rodarRotina(opts: { forcarLembrete?: boolean; soAvisos?: b
         ? `Bom dia! Resumo do estoque de hoje:\n\n${blocos.join("\n\n")}`
         : "Tudo em ordem por aqui: nada vencido, nada vencendo nos próximos 7 dias e nada abaixo do mínimo. 👍";
       for (const d of destinatarios.filter((d) => d.avisos)) {
-        await enviarMensagem(d.chat_id, texto);
-        avisosEnviados++;
+        if (await enviar(d, texto)) avisosEnviados++;
       }
     }
   }
@@ -80,12 +92,11 @@ export async function rodarRotina(opts: { forcarLembrete?: boolean; soAvisos?: b
       if (!itens.length) itens = [...doLocal].filter((l) => Number(l.saldo) > 0).sort((a, b) => Number(b.valor_estoque) - Number(a.valor_estoque)).slice(0, 8);
       if (!itens.length) continue;
       const lista = itens.map((l) => `• ${esc(l.nome)}${l.marca ? ` ${esc(l.marca)}` : ""}${l.embalagem_qtd && l.embalagem_nome ? ` (${esc(l.embalagem_nome)}s)` : ` (${l.unidade})`}`).join("\n");
-      await enviarMensagem(d.chat_id, `Bom dia! Hoje é dia de contar os itens mais importantes em <b>${esc(nomeLocal)}</b>:\n\n${lista}\n\nÉ só me responder, por exemplo: "Contei: Nescau 12 latas, café 3 kg". Pode ser por áudio.`);
-      lembretesEnviados++;
+      if (await enviar(d, `Bom dia! Hoje é dia de contar os itens mais importantes em <b>${esc(nomeLocal)}</b>:\n\n${lista}\n\nÉ só me responder, por exemplo: "Contei: Nescau 12 latas, café 3 kg". Pode ser por áudio.`)) lembretesEnviados++;
     }
   }
   return {
-    avisosEnviados, lembretesEnviados, semanaisEnviados, semAvisos,
+    avisosEnviados, lembretesEnviados, semanaisEnviados, semAvisos, falhas,
     destinatarios: destinatarios.length,
     comAvisos: destinatarios.some((d) => d.avisos),
     comLembrete: destinatarios.some((d) => d.lembrete_contagem),
