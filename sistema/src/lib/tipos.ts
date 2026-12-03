@@ -72,15 +72,15 @@ export const UNIDADES: Record<Unidade, string> = {
   kg: "quilo (kg)", g: "grama (g)", l: "litro (l)", ml: "mililitro (ml)", un: "unidade", pct: "pacote", cx: "caixa",
 };
 
-export type MotivoEntrada = "compra" | "devolucao" | "ajuste_entrada" | "transferencia_entrada";
-export type MotivoSaida = "producao" | "desperdicio" | "consumo_equipe" | "cortesia" | "degustacao" | "ajuste_saida" | "transferencia_saida" | "envio" | "outro";
+export type MotivoEntrada = "compra" | "devolucao" | "ajuste_entrada" | "transferencia_entrada" | "producao";
+export type MotivoSaida = "producao" | "desperdicio" | "consumo_equipe" | "cortesia" | "degustacao" | "ajuste_saida" | "transferencia_saida" | "envio" | "venda" | "outro";
 export type Motivo = MotivoEntrada | MotivoSaida;
 
 export const MOTIVOS: Record<Motivo, { rotulo: string; icone: string }> = {
   compra: { rotulo: "Compra", icone: "compra" },
   devolucao: { rotulo: "Devolução", icone: "devolucao" },
   ajuste_entrada: { rotulo: "Inventário / sobra na contagem", icone: "ajuste_entrada" },
-  producao: { rotulo: "Produção", icone: "producao" },
+  producao: { rotulo: "Produção (feito na Casa)", icone: "producao" },
   desperdicio: { rotulo: "Desperdício", icone: "desperdicio" },
   consumo_equipe: { rotulo: "Consumo da equipe", icone: "consumo_equipe" },
   cortesia: { rotulo: "Cortesia", icone: "cortesia" },
@@ -89,6 +89,7 @@ export const MOTIVOS: Record<Motivo, { rotulo: string; icone: string }> = {
   transferencia_entrada: { rotulo: "Recebido de outra unidade", icone: "transferir" },
   transferencia_saida: { rotulo: "Enviado para outra unidade", icone: "transferir" },
   envio: { rotulo: "Enviado para a loja", icone: "transferir" },
+  venda: { rotulo: "Venda (GrandChef)", icone: "vendas" },
   outro: { rotulo: "Outro", icone: "outro" },
 };
 export const MOTIVOS_SAIDA: MotivoSaida[] = ["producao", "desperdicio", "consumo_equipe", "cortesia", "degustacao", "outro"];
@@ -101,10 +102,11 @@ export interface Fornecedor {
   ativo: boolean;
 }
 
-export type TipoInsumo = "producao" | "revenda" | "embalagem" | "limpeza" | "outro";
+export type TipoInsumo = "producao" | "revenda" | "embalagem" | "limpeza" | "produzido" | "outro";
 export const TIPOS_INSUMO: Record<TipoInsumo, string> = {
   producao: "Insumo de produção",
   revenda: "Produto de revenda",
+  produzido: "Feito na Casa (bolo, torta, pão, preparo)",
   embalagem: "Embalagem / descartável",
   limpeza: "Limpeza",
   outro: "Outro",

@@ -309,12 +309,12 @@ async function resumirAcoes(supabase: SupabaseClient, acoes: AcaoBot[]) {
     pids.length ? supabase.from("produtos").select("id, nome").in("id", pids) : Promise.resolve({ data: [] as { id: string; nome: string }[] }),
   ]);
   const nomeInsumo = (a: AcaoBot) => {
-    if (a.tipo === "producao" || a.tipo === "planejamento") return (produtos ?? []).find((p) => p.id === a.produto_id)?.nome ?? a.insumo_texto;
+    if (a.tipo === "planejamento") return (produtos ?? []).find((p) => p.id === a.produto_id)?.nome ?? a.insumo_texto;
     const i = (insumos ?? []).find((x) => x.id === a.insumo_id);
     if (i) return `${i.nome}${i.marca ? ` ${i.marca}` : ""}`;
     return a.novo_insumo ? `${a.novo_insumo.nome}${a.novo_insumo.marca ? ` ${a.novo_insumo.marca}` : ""} (novo)` : a.insumo_texto;
   };
-  const unidade = (a: AcaoBot) => (a.tipo === "producao" ? "porções" : (insumos ?? []).find((x) => x.id === a.insumo_id)?.unidade ?? a.novo_insumo?.unidade ?? "");
+  const unidade = (a: AcaoBot) => (a.tipo === "planejamento" ? "porções" : (insumos ?? []).find((x) => x.id === a.insumo_id)?.unidade ?? a.novo_insumo?.unidade ?? "");
   const local = (id: string | null) => locais.find((l) => l.id === id)?.nome ?? "?";
   return acoes.map((a) => {
     const base = qtd(a.quantidade, unidade(a));
@@ -324,7 +324,7 @@ async function resumirAcoes(supabase: SupabaseClient, acoes: AcaoBot[]) {
       case "envio": return `🚚 Envio ${local(a.origem_id)} → ${local(a.destino_id)}: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}${a.pedido_id ? " (atende pedido)" : ""}`;
       case "saida": return `🗑 Saída em ${local(a.local_id)} (${a.motivo ?? "outro"}): <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}`;
       case "contagem": return `📋 Contagem em ${local(a.local_id)}: <b>${esc(nomeInsumo(a))}</b> = ${esc(q)}`;
-      case "producao": return `👩‍🍳 Produção em ${local(a.local_id)}: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)} (baixa os insumos da ficha)`;
+      case "producao": return `👩‍🍳 Produção em ${local(a.local_id)}: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)} (entra pronto no estoque; os ingredientes você dá saída à parte)`;
       case "planejamento": return `📅 Planejar: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}`;
       case "pedido": return `📦 Pedido para ${local(a.destino_id)} (sai de ${local(a.origem_id)}): <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}`;
       case "cancelar_pedido": return `🚫 Cancelar pedido: <b>${esc(nomeInsumo(a))}</b>`;
@@ -355,7 +355,7 @@ async function aplicar(supabase: SupabaseClient, p: Pendente): Promise<{ texto: 
   for (const a of p.acoes) {
     if (a.tipo === "planejamento") continue;
     let insumo_id = a.insumo_id;
-    if (a.tipo !== "producao" && !insumo_id && a.novo_insumo) {
+    if (!insumo_id && a.novo_insumo) {
       const n = a.novo_insumo;
       const { data: existente } = await supabase.from("insumos").select("id, ativo").ilike("nome", n.nome).maybeSingle();
       if (existente) {
@@ -364,14 +364,14 @@ async function aplicar(supabase: SupabaseClient, p: Pendente): Promise<{ texto: 
       }
       else {
         const { data, error } = await supabase.from("insumos").insert({
-          nome: n.nome, marca: n.marca, unidade: n.unidade, embalagem_qtd: n.embalagem_qtd, embalagem_nome: n.embalagem_nome, categoria: "Geral", tipo: "producao",
+          nome: n.nome, marca: n.marca, unidade: n.unidade, embalagem_qtd: n.embalagem_qtd, embalagem_nome: n.embalagem_nome,
+          categoria: a.tipo === "producao" ? "Feitos na Casa" : "Geral", tipo: a.tipo === "producao" ? "produzido" : "producao",
         }).select("id").single();
         if (error) throw new Error(`Não consegui criar o insumo ${n.nome}: ${error.message}`);
         insumo_id = data.id;
       }
     }
-    if (a.tipo === "producao" && !a.produto_id) throw new Error(`Não sei qual produto é "${a.insumo_texto}".`);
-    if (a.tipo !== "producao" && a.tipo !== "cancelar_pedido" && !insumo_id) throw new Error(`Não sei qual insumo é "${a.insumo_texto}".`);
+    if (a.tipo !== "cancelar_pedido" && !insumo_id) throw new Error(`Não sei qual ${a.tipo === "producao" ? "item" : "insumo"} é "${a.insumo_texto}".`);
     if (a.tipo === "envio" && !a.destino_id) throw new Error(`Não sei para qual loja foi "${a.insumo_texto}".`);
     prontas.push({
       tipo: a.tipo,
@@ -393,14 +393,10 @@ async function aplicar(supabase: SupabaseClient, p: Pendente): Promise<{ texto: 
   if (!prontas.length) return { texto: `${cabecalho("ℹ️", "Aviso")}Nada para registrar.`, em: null };
   const { data, error } = await supabase.rpc("bot_aplicar", { p_usuario: p.perfil_id, p_acoes: prontas });
   if (error) throw new Error(error.message);
-  type Item = { insumo: string; unidade: string; quantidade: number; faltou: number };
-  const resultados = data as { ok: boolean; tipo?: string; insumo?: string; quantidade?: number; erro?: string; faltou?: number; diferenca?: number; itens?: Item[]; em?: string }[];
+  const resultados = data as { ok: boolean; tipo?: string; insumo?: string; quantidade?: number; erro?: string; faltou?: number; diferenca?: number; em?: string }[];
   const linhas = resultados.map((r) => {
     if (!r.ok) return `⚠️ ${esc(r.insumo ?? "")}: ${esc(r.erro ?? "erro")}`;
-    if (r.tipo === "producao") {
-      const itens = (r.itens ?? []).map((i) => `   – ${esc(i.insumo)} ${qtd(Number(i.quantidade), i.unidade)}${Number(i.faltou) > 0 ? ` (faltaram ${qtd(Number(i.faltou))})` : ""}`).join("\n");
-      return `✅ ${esc(r.insumo ?? "")}: ${qtd(Number(r.quantidade ?? 0))} porções\n${itens}`;
-    }
+    if (r.tipo === "producao") return `👩‍🍳 ${esc(r.insumo ?? "")}: ${qtd(Number(r.quantidade ?? 0))} prontos no estoque`;
     if (r.tipo === "pedido") return `📦 Pedido anotado: ${esc(r.insumo ?? "")}, ${qtd(Number(r.quantidade ?? 0))}. Quando a Casa separar, é só dizer "levei o pedido".`;
     if (r.tipo === "cancelar_pedido") return `🚫 Pedido de ${esc(r.insumo ?? "")} cancelado.`;
     if (r.tipo === "cadastro") return `📝 ${esc(r.insumo ?? "")} atualizado.`;

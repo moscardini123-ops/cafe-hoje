@@ -31,6 +31,9 @@ async function login() {
 }
 const APPS = process.env.APPS_SCRIPT_URL || '';
 const KEY = process.env.CAFE_KEY || '';
+// Sistema de estoque (sistema/): recebe as vendas do dia e baixa o estoque do Café Córrego pelas fichas técnicas.
+const SISTEMA = (process.env.SISTEMA_URL || '').replace(/\/$/, '');
+const SISTEMA_TOKEN = process.env.SISTEMA_TOKEN || '';
 
 const espera = ms => new Promise(r => setTimeout(r, ms));
 
@@ -103,7 +106,7 @@ async function coletaDia(dia) {
   for (const p of pedidos) {
     const d = (await gql('GetOrderSummary', Q_PEDIDO, { codigo: p.codigo })).pedido;
     for (const it of d.itens) if (!it.cancelado)
-      itens.push({ pedido: p.id, produto: it.produto?.descricao, quantidade: it.quantidade, preco: it.preco, total: it.total });
+      itens.push({ pedido: p.id, produto: it.produto?.descricao, produto_id: it.produto?.id, quantidade: it.quantidade, preco: it.preco, total: it.total });
     for (const pg of d.pagamentos) pagamentos.push({ pedido: p.id, forma: pg.forma?.descricao, valor: pg.lancado });
   }
 
@@ -198,6 +201,26 @@ async function enviaWpp(texto) {
   }
 }
 
+async function enviaSistema(out) {
+  const corpo = JSON.stringify({ dia: out.dia, pedidos: out.resumo.pedidos, faturamento: out.resumo.faturamento,
+    itens: out.itens.map(i => ({ produto_id: i.produto_id, produto: i.produto, quantidade: i.quantidade, total: i.total })) });
+  for (let tent = 1; tent <= 3; tent++) {
+    try {
+      const r = await fetch(`${SISTEMA}/api/grandchef/vendas`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${SISTEMA_TOKEN}` }, body: corpo });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.ok) {
+        const b = j.resultado || {};
+        console.log(`   estoque Córrego: ${b.ignorado ? 'dia ignorado (' + b.motivo + ')' : `${b.itens ?? 0} produtos baixados` + (b.faltas?.length ? `, ${b.faltas.length} sem saldo` : '') + (b.sem_mapa?.length ? `, ${b.sem_mapa.length} sem de/para` : '')}`);
+        return true;
+      }
+      console.warn(`   sistema respondeu ${r.status} (tentativa ${tent}/3): ${JSON.stringify(j).slice(0, 120)}`);
+    } catch (e) { console.warn(`   sistema falhou (tentativa ${tent}/3): ${e.message}`); }
+    await espera(5000 * tent);
+  }
+  console.log('   ❌ NÃO baixou o estoque do Córrego este dia — rode de novo depois.');
+  return false;
+}
+
 const diasRefresh = await login();
 const soma = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const ini = process.argv[2] || hojeSP(), fimR = process.argv[3] || ini;
@@ -211,6 +234,7 @@ for (let dia = ini; dia <= fimR; dia = soma(dia, 1)) {
   if (APPS && r.pedidos) {
     await gravaPlanilha({ action: 'cafeHoje', key: KEY, ...out });
   }
+  if (SISTEMA && SISTEMA_TOKEN && !LEVE) await enviaSistema(out);
   if (process.env.ENVIAR_WPP === '1') {
     const ant = await totalDia(soma(dia, -7)).catch(() => null);
     const msg = mensagem(out, ant);
@@ -218,4 +242,5 @@ for (let dia = ini; dia <= fimR; dia = soma(dia, 1)) {
   }
 }
 if (!APPS) console.log('(sem APPS_SCRIPT_URL: nada foi gravado na planilha)');
+if (!SISTEMA || !SISTEMA_TOKEN) console.log('(sem SISTEMA_URL/SISTEMA_TOKEN: estoque do Córrego não foi baixado)');
 if (diasRefresh <= 5) console.log(`ATENÇÃO: renovar acesso (vence em ${diasRefresh} dias)`);

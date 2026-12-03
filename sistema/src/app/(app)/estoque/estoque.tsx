@@ -58,6 +58,7 @@ export function Estoque() {
             <Link href="/estoque/saida" className="botao-secundario"><Icone nome="saida" className="h-4 w-4" />Saída</Link>
             <Link href="/estoque/enviar" className="botao-secundario"><Icone nome="transferir" className="h-4 w-4" />Enviar para loja</Link>
             <Link href="/estoque/contagem" className="botao-secundario"><Icone nome="contagem" className="h-4 w-4" />Contagem</Link>
+            <Link href="/estoque/vendas" className="botao-secundario"><Icone nome="vendas" className="h-4 w-4" />Vendas GrandChef</Link>
           </div>
         )}
       </header>
