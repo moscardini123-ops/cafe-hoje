@@ -353,8 +353,11 @@ async function aplicar(supabase: SupabaseClient, p: Pendente): Promise<{ texto: 
     let insumo_id = a.insumo_id;
     if (a.tipo !== "producao" && !insumo_id && a.novo_insumo) {
       const n = a.novo_insumo;
-      const { data: existente } = await supabase.from("insumos").select("id").ilike("nome", n.nome).maybeSingle();
-      if (existente) insumo_id = existente.id;
+      const { data: existente } = await supabase.from("insumos").select("id, ativo").ilike("nome", n.nome).maybeSingle();
+      if (existente) {
+        insumo_id = existente.id;
+        if (!existente.ativo) await supabase.from("insumos").update({ ativo: true }).eq("id", existente.id);
+      }
       else {
         const { data, error } = await supabase.from("insumos").insert({
           nome: n.nome, marca: n.marca, unidade: n.unidade, embalagem_qtd: n.embalagem_qtd, embalagem_nome: n.embalagem_nome, categoria: "Geral", tipo: "producao",
