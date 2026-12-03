@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
 import { useAviso } from "@/components/aviso";
 import { Icone } from "@/components/icone";
 import { SeletorInsumo } from "@/components/seletor-insumo";
@@ -30,6 +31,30 @@ export function Entrada() {
   const [foto, setFoto] = useState<File | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [ultimos, setUltimos] = useState<string[]>([]);
+  const params = useSearchParams();
+  const notaId = params.get("nota");
+  const [notaPendente, setNotaPendente] = useState<{ foto: string; url: string; observacao: string } | null>(null);
+
+  useEffect(() => {
+    if (!notaId) return;
+    let vivo = true;
+    (async () => {
+      const { data } = await supabase.from("notas_pendentes").select("foto, observacao").eq("id", notaId).maybeSingle();
+      if (!data || !vivo) return;
+      const d = data as { foto: string; observacao: string };
+      const { data: u } = await supabase.storage.from("notas").createSignedUrl(d.foto, 3600);
+      if (vivo) { setNotaPendente({ foto: d.foto, url: u?.signedUrl ?? "", observacao: d.observacao }); if (d.observacao) setNota(d.observacao); }
+    })();
+    return () => { vivo = false; };
+  }, [supabase, notaId]);
+
+  async function concluirNota() {
+    if (notaId) {
+      const { data: auth } = await supabase.auth.getUser();
+      await supabase.from("notas_pendentes").update({ processada_em: new Date().toISOString(), processada_por: auth.user?.id ?? null }).eq("id", notaId);
+    }
+    router.push(notaId ? "/estoque/notas" : "/estoque");
+  }
 
   const q = numeroBR(quantidade);
   const c = numeroBR(custo);
@@ -58,7 +83,7 @@ export function Entrada() {
     if (isNaN(custoUnitario)) return avisar("Informe o custo (pode ser o total da nota ou por unidade).", true);
     setSalvando(true);
     try {
-      let caminhoFoto: string | null = null;
+      let caminhoFoto: string | null = notaPendente?.foto ?? null;
       if (foto) {
         const ext = (foto.name.split(".").pop() || "jpg").toLowerCase();
         caminhoFoto = `${hojeISO()}/${crypto.randomUUID()}.${ext}`;
@@ -102,6 +127,13 @@ export function Entrada() {
         <div><h1 className="text-xl font-semibold">Entrada no estoque</h1>{localNome && <p className="text-xs text-muted">Unidade: {localNome}</p>}</div>
       </header>
       {Aviso}
+      {notaPendente && (
+        <a href={notaPendente.url} target="_blank" rel="noreferrer" className="mb-3 flex items-center gap-3 rounded-xl border border-border bg-card p-2 text-sm">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={notaPendente.url} alt="Nota" className="h-20 w-20 rounded-lg object-cover" />
+          <span>Nota da Caixa de notas{notaPendente.observacao ? `: ${notaPendente.observacao}` : ""}. Toque para abrir grande. Cada item lançado fica com esta foto anexada. Ao terminar, toque em &ldquo;Concluir&rdquo;.</span>
+        </a>
+      )}
       <form onSubmit={salvar} className="space-y-4 rounded-2xl border border-border bg-card p-4">
         <label className="block space-y-1">
           <span className="text-sm font-medium">Insumo</span>
@@ -164,7 +196,7 @@ export function Entrada() {
 
         <div className="flex items-center gap-2">
           <button className="botao-primario flex-1 !py-3 text-base" disabled={salvando}>{salvando ? "Registrando…" : "Registrar entrada"}</button>
-          <button type="button" className="botao-secundario" onClick={() => router.push("/estoque")}>Concluir</button>
+          <button type="button" className="botao-secundario" onClick={concluirNota}>Concluir</button>
         </div>
       </form>
 

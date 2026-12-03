@@ -102,6 +102,7 @@ export function Estoque() {
         </select>
       </div>
       <div className="mb-4 flex gap-2 overflow-x-auto pb-1 text-sm [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <Atalho href="/estoque/notas" icone="camera" rotulo="Caixa de notas" />
         <Atalho href="/estoque/movimentos" icone="historico" rotulo="Histórico" />
         <Atalho href="/estoque/inventario" icone="inventario" rotulo="Inventário inicial" />
         {gestor && <Atalho href="/estoque/lista" icone="fichas" rotulo="Lançar por lista" />}

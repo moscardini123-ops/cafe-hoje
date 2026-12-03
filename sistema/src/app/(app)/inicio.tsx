@@ -22,6 +22,7 @@ export function Inicio() {
   const [hoje, setHoje] = useState<Movimento[]>([]);
   const [ultimaContagem, setUltimaContagem] = useState<string | null | undefined>(undefined);
   const [temLotes, setTemLotes] = useState<boolean | undefined>(undefined);
+  const [notasAbertas, setNotasAbertas] = useState(0);
   const [agora, setAgora] = useState<Date | null>(null);
 
   // A hora só é lida no navegador, depois da hidratação.
@@ -34,6 +35,8 @@ export function Inicio() {
   useEffect(() => {
     let vivo = true;
     (async () => {
+      const { count } = await supabase.from("notas_pendentes").select("id", { count: "exact", head: true }).is("processada_em", null);
+      if (vivo) setNotasAbertas(count ?? 0);
       const [m, c, l] = await Promise.all([
         supabase.from("movimentos").select("*").eq("local_id", localId ?? "").gte("criado_em", inicioDoDiaSP().toISOString()),
         supabase.from("contagens").select("finalizada_em").eq("local_id", localId ?? "").not("finalizada_em", "is", null).order("finalizada_em", { ascending: false }).limit(1),
@@ -61,6 +64,7 @@ export function Inicio() {
 
   // Lembretes: o que ainda falta fazer hoje / nesta semana
   const lembretes: { texto: string; href: string; nivel: "alerta" | "info" | "ok" }[] = [];
+  if (notasAbertas > 0) lembretes.push({ texto: `${notasAbertas} ${notasAbertas === 1 ? "nota de compra fotografada esperando" : "notas de compra fotografadas esperando"} para ser lançada.`, href: "/estoque/notas", nivel: "info" });
   if (temLotes === false) lembretes.push({ texto: "O estoque ainda está vazio. Faça o inventário inicial para começar.", href: "/estoque/inventario", nivel: "alerta" });
   if (temLotes && saidasHoje.length === 0 && horaSP >= 15) lembretes.push({ texto: "Nenhuma saída lançada hoje. Jogou algo fora? A equipe consumiu? Lance antes de fechar.", href: "/estoque/saida", nivel: "alerta" });
   if (temLotes && ultimaContagem === null) lembretes.push({ texto: "Nenhuma contagem feita ainda. Conte os itens caros uma vez por semana.", href: "/estoque/contagem", nivel: "info" });
@@ -76,9 +80,10 @@ export function Inicio() {
       {localNome && <p className="text-sm text-muted">Você está em <b>{localNome}</b>. Troque a unidade no menu.</p>}
 
       {/* ações rápidas */}
-      <div className="mt-4 grid grid-cols-3 gap-2">
-        <Acao href="/estoque/entrada" icone="entrada" rotulo="Entrada" sub="chegou compra" destaque />
-        <Acao href="/estoque/saida" icone="saida" rotulo="Saída" sub="lixo, equipe, cortesia" />
+      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Acao href="/estoque/notas" icone="camera" rotulo="Foto da nota" sub="chegou compra" destaque />
+        <Acao href="/estoque/saida" icone="saida" rotulo="Joguei fora" sub="lixo, equipe, cortesia" />
+        <Acao href="/estoque/entrada" icone="entrada" rotulo="Entrada" sub="lançar com detalhes" />
         <Acao href="/estoque/contagem" icone="contagem" rotulo="Contagem" sub="conferir prateleira" />
       </div>
 

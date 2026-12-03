@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useAviso } from "@/components/aviso";
 import { EditorInsumo } from "@/components/editor-insumo";
 import { Icone } from "@/components/icone";
@@ -9,7 +10,7 @@ import { nomeSugerido, quantidadeNaUnidade, separarLinha, sugerir, type LinhaLis
 import { numeroBR, qtd, type Unidade } from "@/lib/tipos";
 import { useEstoque } from "../use-estoque";
 
-type Modo = "inventario" | "compra";
+type Modo = "inventario" | "contagem" | "compra";
 type Linha = LinhaLista & { insumoId: string | null; quantidade: string; preco: string; validade: string; feito?: boolean; erro?: string };
 
 const EXEMPLO = "4x Nutella 650g\n2x Farinha de milho marca Kiflor 1kg\n26x Leite condensado marca Célio 395g\n1x Milho verde lata marca Caninha da Roça 300g";
@@ -24,6 +25,21 @@ export function LancarPorLista() {
   const [criando, setCriando] = useState<number | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [nota, setNota] = useState("");
+  const params = useSearchParams();
+  const notaId = params.get("nota");
+  const [fotoNota, setFotoNota] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!notaId) return;
+    let vivo = true;
+    (async () => {
+      const { data } = await supabase.from("notas_pendentes").select("foto, observacao").eq("id", notaId).maybeSingle();
+      if (!data || !vivo) return;
+      const { data: u } = await supabase.storage.from("notas").createSignedUrl((data as { foto: string }).foto, 3600);
+      if (vivo) { setFotoNota(u?.signedUrl ?? null); setModo("compra"); if ((data as { observacao: string }).observacao) setNota((data as { observacao: string }).observacao); }
+    })();
+    return () => { vivo = false; };
+  }, [supabase, notaId]);
 
   const porId = useMemo(() => new Map(itens.map((i) => [i.id, i])), [itens]);
 
@@ -80,17 +96,23 @@ export function LancarPorLista() {
         await supabase.from("insumos").update({ embalagem_qtd: tamanhoEmUnidade, embalagem_nome: palavra }).eq("id", ins.id);
       }
       if (custo > 0 && !(ins.ultimo_custo && ins.ultimo_custo > 0)) await supabase.rpc("definir_preco", { p_insumo: ins.id, p_preco: Number(custo.toFixed(4)) });
-      const { error } = await supabase.rpc("registrar_entrada", {
-        p_insumo: ins.id, p_quantidade: q, p_custo_unitario: Number(custo.toFixed(4)), p_validade: l.validade || null, p_fornecedor: null,
-        p_nota: (modo === "inventario" ? "Inventário inicial: " : (nota ? nota + ": " : "Compra: ")) + l.texto, p_nota_foto: null,
-        p_observacao: modo === "inventario" ? "inventário inicial" : "", p_motivo: modo === "inventario" ? "ajuste_entrada" : "compra", p_local: localId,
-      });
+      const { error } = modo === "contagem"
+        ? await supabase.rpc("ajustar_para_contado", { p_insumo: ins.id, p_quantidade: q, p_local: localId, p_custo: l.preco && tamanhoEmUnidade ? Number((numeroBR(l.preco) / tamanhoEmUnidade).toFixed(4)) : null, p_nota: "Contagem: " + l.texto })
+        : await supabase.rpc("registrar_entrada", {
+            p_insumo: ins.id, p_quantidade: q, p_custo_unitario: Number(custo.toFixed(4)), p_validade: l.validade || null, p_fornecedor: null,
+            p_nota: (modo === "inventario" ? "Inventário inicial: " : (nota ? nota + ": " : "Compra: ")) + l.texto, p_nota_foto: null,
+            p_observacao: modo === "inventario" ? "inventário inicial" : "", p_motivo: modo === "inventario" ? "ajuste_entrada" : "compra", p_local: localId,
+          });
       setLinhas((ls) => ls!.map((x) => (x === l ? { ...x, feito: !error, erro: error?.message } : x)));
       if (!error) ok++;
     }
     setEnviando(false);
     recarregar();
-    avisar(ok === prontas.length ? `${ok} ${ok === 1 ? "linha lançada" : "linhas lançadas"} em ${localNome}.` : `${ok} de ${prontas.length} lançadas; veja as marcadas em vermelho.`, ok !== prontas.length);
+    if (notaId && ok === prontas.length) {
+      const { data: auth } = await supabase.auth.getUser();
+      await supabase.from("notas_pendentes").update({ processada_em: new Date().toISOString(), processada_por: auth.user?.id ?? null }).eq("id", notaId);
+    }
+    avisar(ok === prontas.length ? `${ok} ${ok === 1 ? "linha lançada" : "linhas lançadas"} em ${localNome}.${notaId ? " Nota marcada como lançada." : ""}` : `${ok} de ${prontas.length} lançadas; veja as marcadas em vermelho.`, ok !== prontas.length);
   }
 
   if (carregando) return <p className="text-muted">Carregando…</p>;
@@ -118,11 +140,21 @@ export function LancarPorLista() {
 
       {!linhas && (
         <div className="space-y-3 rounded-2xl border border-border bg-card p-4">
-          <div className="flex rounded-xl border border-border bg-background p-0.5 text-sm">
-            {([["inventario", "Inventário (o que tem na prateleira)"], ["compra", "Compra (chegou mercadoria)"]] as [Modo, string][]).map(([m, r]) => (
-              <button key={m} className={`min-h-9 flex-1 rounded-lg px-3 ${modo === m ? "bg-primary text-primary-foreground" : ""}`} onClick={() => setModo(m)}>{r}</button>
+          {fotoNota && (
+            <a href={fotoNota} target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-xl border border-border bg-background p-2 text-sm">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={fotoNota} alt="Nota" className="h-20 w-20 rounded-lg object-cover" />
+              <span>Foto da nota enviada pela Caixa de notas. Toque para abrir grande e digite as linhas ao lado.</span>
+            </a>
+          )}
+          <div className="grid grid-cols-3 rounded-xl border border-border bg-background p-0.5 text-sm">
+            {([["compra", "Compra"], ["contagem", "Contagem"], ["inventario", "Inventário inicial"]] as [Modo, string][]).map(([m, r]) => (
+              <button key={m} className={`min-h-9 rounded-lg px-2 ${modo === m ? "bg-primary text-primary-foreground" : ""}`} onClick={() => setModo(m)}>{r}</button>
             ))}
           </div>
+          <p className="text-xs text-muted">
+            {modo === "compra" ? "Chegou mercadoria: soma ao estoque. O preço é o total da linha." : modo === "contagem" ? "O que foi contado vira o saldo novo: sobras e faltas ficam registradas como ajuste. Use para a contagem semanal." : "Primeira carga de uma unidade vazia: soma ao estoque."}
+          </p>
           {modo === "compra" && <input className="campo" placeholder="Nota ou fornecedor (opcional), ex.: NF 1842 Atacadão" value={nota} onChange={(e) => setNota(e.target.value)} />}
           <textarea className="campo min-h-[220px] font-mono text-sm" placeholder={EXEMPLO} value={texto} onChange={(e) => setTexto(e.target.value)} />
           <div className="flex items-center gap-2">
@@ -157,7 +189,7 @@ export function LancarPorLista() {
                     </label>
                     <label className="flex items-center gap-1 text-sm">
                       <span className="text-xs text-muted">R$</span>
-                      <input className="campo !w-24 !min-h-9 text-right" inputMode="decimal" placeholder={modo === "compra" ? "total da linha" : l.tamanho && l.tamanhoUnidade ? `cada ${l.tamanho}${l.tamanhoUnidade}` : `por ${ins?.unidade ?? "un"}`} value={l.preco} disabled={l.feito} onChange={(e) => setLinhas((ls) => ls!.map((x, j) => (j === k ? { ...x, preco: e.target.value } : x)))} />
+                      <input className="campo !w-24 !min-h-9 text-right" inputMode="decimal" placeholder={modo === "compra" ? "total da linha" : l.tamanho && l.tamanhoUnidade ? `cada ${l.tamanho}${l.tamanhoUnidade} (opc.)` : `por ${ins?.unidade ?? "un"} (opc.)`} value={l.preco} disabled={l.feito} onChange={(e) => setLinhas((ls) => ls!.map((x, j) => (j === k ? { ...x, preco: e.target.value } : x)))} />
                     </label>
                   </div>
                   {ins && l.tamanho && l.tamanhoUnidade && (
@@ -173,7 +205,7 @@ export function LancarPorLista() {
             <div className="mx-auto flex max-w-3xl items-center gap-2 text-sm">
               <span className="mr-auto"><b>{pendentes.filter((l) => l.insumoId && numeroBR(l.quantidade) > 0).length}</b> prontas para lançar em {localNome}</span>
               <button className="botao-secundario" onClick={() => setLinhas(null)} disabled={enviando}>Voltar ao texto</button>
-              <button className="botao-primario" onClick={confirmar} disabled={enviando || pendentes.length === 0}>{enviando ? "Lançando…" : modo === "inventario" ? "Lançar inventário" : "Lançar compra"}</button>
+              <button className="botao-primario" onClick={confirmar} disabled={enviando || pendentes.length === 0}>{enviando ? "Lançando…" : modo === "inventario" ? "Lançar inventário" : modo === "contagem" ? "Ajustar para o contado" : "Lançar compra"}</button>
             </div>
           </div>
         </>
