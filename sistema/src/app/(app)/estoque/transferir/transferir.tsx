@@ -12,7 +12,7 @@ type Linha = { insumo: ItemEstoque; quantidade: number };
 
 /** Leva itens da unidade atual para outra: sai de um lado, entra no outro, lote a lote, com custo e validade. */
 export function Transferir() {
-  const { supabase, itens, codigos, carregando, recarregar, localId, localNome } = useEstoque();
+  const { supabase, itens, codigos, carregando, recarregar, localId, localNome, consolidado } = useEstoque();
   const { avisar, Aviso } = useAviso();
   const [locais, setLocais] = useState<Local[]>([]);
   const [destino, setDestino] = useState("");
@@ -68,6 +68,12 @@ export function Transferir() {
   }
 
   if (carregando) return <p className="text-muted">Carregando…</p>;
+  if (consolidado) return (
+    <div className="max-w-lg rounded-2xl border border-border bg-card p-4 text-sm">
+      <p className="font-medium">Escolha uma unidade no topo da tela</p>
+      <p className="text-muted">A visão &ldquo;Todas as unidades&rdquo; é só para consultar. Para lançar, selecione Casa, Córrego ou Cambuí.</p>
+    </div>
+  );
 
   return (
     <div className="max-w-lg pb-24">

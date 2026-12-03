@@ -161,9 +161,12 @@ export interface Local {
 }
 
 /** Linha da view v_estoque_local: insumo + saldo, custo médio, alertas e consumo numa unidade. */
+export const TODAS = "todas"; // visão geral: todas as unidades somadas
+
 export interface ItemEstoque extends Insumo {
   local_id: string;
   local_nome: string;
+  porUnidade?: { nome: string; saldo: number; valor: number }[]; // só na visão geral
   codigos: string[];
   saldo: number;
   custo_medio: number;

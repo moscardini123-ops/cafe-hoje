@@ -10,11 +10,11 @@ import { useEstoque } from "./use-estoque";
 type Filtro = "todos" | "alertas" | "semanal";
 
 export function Estoque() {
-  const { itens, carregando, erro, gestor, localNome } = useEstoque();
+  const { itens, carregando, erro, gestor, localNome, consolidado, resumoUnidades, setLocalId } = useEstoque();
   const [busca, setBusca] = useState("");
   const params = useSearchParams();
   const [filtro, setFiltro] = useState<Filtro>((params.get("filtro") as Filtro) || "todos");
-  const [ordem, setOrdem] = useState<"lugar" | "nome" | "saldo" | "valor" | "vencimento">("lugar");
+  const [ordem, setOrdem] = useState<"lugar" | "nome" | "saldo" | "valor" | "vencimento">("nome");
 
   const ativos = useMemo(() => itens.filter((i) => i.ativo), [itens]);
   const alertas = useMemo(() => ativos.filter((i) => i.abaixo_minimo || i.qtd_vencida > 0 || i.qtd_vencendo_7d > 0), [ativos]);
@@ -40,7 +40,7 @@ export function Estoque() {
   }, [lista, ordem]);
 
   const porCategoria = useMemo(() => {
-    if (ordem !== "lugar") return [["Todos os itens", ordenada]] as [string, ItemEstoque[]][];
+    if (ordem !== "lugar") return [["", ordenada]] as [string, ItemEstoque[]][];
     const m = new Map<string, ItemEstoque[]>();
     for (const i of ordenada) m.set(i.categoria, [...(m.get(i.categoria) ?? []), i]);
     return [...m.entries()];
@@ -52,18 +52,32 @@ export function Estoque() {
     <div className="max-w-5xl">
       <header className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
         <h1 className="text-xl font-semibold sm:mr-auto">Estoque{localNome ? <span className="text-base font-normal text-muted"> · {localNome}</span> : ""}</h1>
-        <div className="grid grid-cols-2 gap-2 sm:flex">
-          <Link href="/estoque/entrada" className="botao-primario"><Icone nome="entrada" className="h-4 w-4" />Entrada</Link>
-          <Link href="/estoque/saida" className="botao-secundario"><Icone nome="saida" className="h-4 w-4" />Saída</Link>
-          <Link href="/estoque/transferir" className="botao-secundario"><Icone nome="transferir" className="h-4 w-4" />Transferir</Link>
-          <Link href="/estoque/contagem" className="botao-secundario"><Icone nome="contagem" className="h-4 w-4" />Contagem</Link>
-        </div>
+        {!consolidado && (
+          <div className="grid grid-cols-2 gap-2 sm:flex">
+            <Link href="/estoque/entrada" className="botao-primario"><Icone nome="entrada" className="h-4 w-4" />Entrada</Link>
+            <Link href="/estoque/saida" className="botao-secundario"><Icone nome="saida" className="h-4 w-4" />Saída</Link>
+            <Link href="/estoque/transferir" className="botao-secundario"><Icone nome="transferir" className="h-4 w-4" />Transferir</Link>
+            <Link href="/estoque/contagem" className="botao-secundario"><Icone nome="contagem" className="h-4 w-4" />Contagem</Link>
+          </div>
+        )}
       </header>
+
+      {consolidado && (
+        <div className="mb-4 grid gap-2 sm:grid-cols-3">
+          {resumoUnidades.map((u) => (
+            <button key={u.id} className="rounded-xl border border-border bg-card p-3 text-left hover:border-primary" onClick={() => setLocalId(u.id)} title="Abrir esta unidade">
+              <p className="flex items-center justify-between text-sm font-semibold">{u.nome} <Icone nome="seguir" className="h-4 w-4 text-muted" /></p>
+              <p className="mt-1 text-lg font-semibold tabular-nums">{brl(u.valor)}</p>
+              <p className="text-xs text-muted">{u.itens} itens{u.abaixo ? <span className="text-danger"> · {u.abaixo} abaixo do mínimo</span> : ""}{u.vencendo ? <span className="text-danger"> · {u.vencendo} vencendo</span> : ""}</p>
+            </button>
+          ))}
+        </div>
+      )}
 
       {erro && <p className="mb-3 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{erro}</p>}
 
       <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Indicador rotulo="Valor em estoque" valor={brl(valorTotal)} />
+        <Indicador rotulo={consolidado ? "Valor total (todas)" : "Valor em estoque"} valor={brl(valorTotal)} />
         <Indicador rotulo="Abaixo do mínimo" valor={String(ativos.filter((i) => i.abaixo_minimo).length)} alerta={ativos.some((i) => i.abaixo_minimo)} />
         <Indicador rotulo="Vencendo em 7 dias" valor={String(ativos.filter((i) => i.qtd_vencendo_7d > 0 || i.qtd_vencida > 0).length)} alerta={ativos.some((i) => i.qtd_vencendo_7d > 0 || i.qtd_vencida > 0)} />
         <Indicador rotulo="Desperdício (7 dias)" valor={brl(desperdicioSemana)} alerta={desperdicioSemana > 0} />
@@ -80,8 +94,8 @@ export function Estoque() {
           ))}
         </div>
         <select className="campo !w-auto !min-h-9 !py-1 text-sm" value={ordem} onChange={(e) => setOrdem(e.target.value as typeof ordem)} aria-label="Ordem">
-          <option value="lugar">Por lugar</option>
           <option value="nome">Nome (A–Z)</option>
+          <option value="lugar">Agrupado por lugar</option>
           <option value="saldo">Quantidade (maior)</option>
           <option value="valor">Valor em estoque (maior)</option>
           <option value="vencimento">Vence primeiro</option>
@@ -100,8 +114,8 @@ export function Estoque() {
       {lista.length === 0 && ativos.length > 0 && <p className="text-muted">Nada encontrado com esse filtro.</p>}
 
       {porCategoria.map(([cat, its]) => (
-        <section key={cat} className="mb-5">
-          <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">{cat}</h2>
+        <section key={cat || "lista"} className="mb-5">
+          {cat && <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">{cat}</h2>}
           <ul className="divide-y divide-border rounded-xl border border-border bg-card">
             {its.map((i) => <LinhaInsumo key={i.id} item={i} />)}
           </ul>
@@ -147,6 +161,9 @@ function LinhaInsumo({ item: i }: { item: ItemEstoque }) {
         <div className="text-right">
           <p className={`font-semibold tabular-nums ${i.abaixo_minimo ? "text-danger" : ""}`}>{emEmbalagens(i.saldo, i) ?? qtd(i.saldo, i.unidade)}</p>
           <p className="text-xs text-muted tabular-nums">{emEmbalagens(i.saldo, i) ? `${qtd(i.saldo, i.unidade)} · ` : ""}{i.custo_medio > 0 ? `${brl(i.valor_estoque)}` : <span className="text-danger">sem preço</span>}</p>
+          {i.porUnidade && i.porUnidade.filter((u) => u.saldo > 0).length > 0 && (
+            <p className="text-[11px] text-muted">{i.porUnidade.filter((u) => u.saldo > 0).map((u) => `${u.nome.replace(" (depósito e produção)", "").replace("Café ", "")}: ${emEmbalagens(u.saldo, i) ?? qtd(u.saldo, i.unidade)}`).join(" · ")}</p>
+          )}
         </div>
         <Icone nome="seguir" className="h-4 w-4 shrink-0 text-muted" />
       </Link>

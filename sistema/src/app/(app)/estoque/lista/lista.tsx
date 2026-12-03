@@ -16,7 +16,7 @@ const EXEMPLO = "4x Nutella 650g\n2x Farinha de milho marca Kiflor 1kg\n26x Leit
 
 /** Cola o bloco de notas, o sistema separa quantidade, produto, marca e tamanho, sugere o insumo e lança. */
 export function LancarPorLista() {
-  const { supabase, itens, codigos, gestor, carregando, recarregar, localId, localNome } = useEstoque();
+  const { supabase, itens, codigos, gestor, carregando, recarregar, localId, localNome, consolidado } = useEstoque();
   const { avisar, Aviso } = useAviso();
   const [texto, setTexto] = useState("");
   const [modo, setModo] = useState<Modo>("inventario");
@@ -94,6 +94,12 @@ export function LancarPorLista() {
   }
 
   if (carregando) return <p className="text-muted">Carregando…</p>;
+  if (consolidado) return (
+    <div className="max-w-lg rounded-2xl border border-border bg-card p-4 text-sm">
+      <p className="font-medium">Escolha uma unidade no topo da tela</p>
+      <p className="text-muted">A visão &ldquo;Todas as unidades&rdquo; é só para consultar. Para lançar, selecione Casa, Córrego ou Cambuí.</p>
+    </div>
+  );
   if (!gestor) return <p className="text-muted">Só administradores e gerentes lançam por lista.</p>;
 
   const pendentes = linhas?.filter((l) => !l.feito) ?? [];

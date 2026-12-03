@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { criarClienteNavegador } from "@/lib/supabase/client";
 import { useLocalAtual } from "@/lib/local-atual";
 import { Icone } from "@/components/icone";
-import type { Local } from "@/lib/tipos";
+import { TODAS, type Local } from "@/lib/tipos";
 
 /** Escolha da unidade (Café Córrego, Empório). Fica no menu; vale para todas as telas de estoque. */
 export function SeletorLocal({ compacto = false }: { compacto?: boolean }) {
@@ -35,6 +35,7 @@ export function SeletorLocal({ compacto = false }: { compacto?: boolean }) {
       <Icone nome="estoque" className="h-4 w-4 shrink-0 text-primary" />
       <select className="max-w-[9rem] bg-transparent font-medium outline-none" value={localId ?? ""} onChange={(e) => setLocalId(e.target.value)} aria-label="Unidade">
         {locais.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+        <option value={TODAS}>Todas as unidades</option>
       </select>
     </label>
   );

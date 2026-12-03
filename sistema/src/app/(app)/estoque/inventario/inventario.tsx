@@ -15,7 +15,7 @@ const CHAVE_BASE = "inventario-rascunho";
 /** Inventário inicial: para cada insumo, quantidade na prateleira, custo e validade.
  *  Cada linha vira um lote (entrada com motivo "ajuste_entrada" e nota "Inventário inicial"). */
 export function Inventario() {
-  const { supabase, itens, codigos, carregando, recarregar, gestor, localId, localNome } = useEstoque();
+  const { supabase, itens, codigos, carregando, recarregar, gestor, localId, localNome, consolidado } = useEstoque();
   const [criando, setCriando] = useState<{ categoria?: string; codigo?: string } | null>(null);
   const [editando, setEditando] = useState<ItemEstoque | null>(null);
   const [lendo, setLendo] = useState(false);
@@ -46,7 +46,7 @@ export function Inventario() {
 
   const ativos = useMemo(() => itens.filter((i) => i.ativo), [itens]);
   const categorias = useMemo(() => [...new Set(ativos.map((i) => i.categoria))], [ativos]);
-  const categoriaAberta = categoriaEscolhida ?? categorias[0] ?? null;
+  const categoriaAberta = categoriaEscolhida ?? TODOS;
   const ordenar = (lista: ItemEstoque[]) => {
     const v = (i: ItemEstoque) => numeroBR(linha(i).quantidade);
     const c = (i: ItemEstoque) => numeroBR(linha(i).custo);
@@ -115,6 +115,12 @@ export function Inventario() {
   }
 
   if (carregando) return <p className="text-muted">Carregando…</p>;
+  if (consolidado) return (
+    <div className="max-w-lg rounded-2xl border border-border bg-card p-4 text-sm">
+      <p className="font-medium">Escolha uma unidade no topo da tela</p>
+      <p className="text-muted">A visão &ldquo;Todas as unidades&rdquo; é só para consultar. Para lançar, selecione Casa, Córrego ou Cambuí.</p>
+    </div>
+  );
   if (lendo) return <LeitorCodigo aoLer={lido} aoFechar={() => setLendo(false)} />;
 
   return (
@@ -123,7 +129,7 @@ export function Inventario() {
         <Link href="/estoque" className="botao-secundario !px-2" aria-label="Voltar"><Icone nome="voltar" /></Link>
         <div className="mr-auto">
           <h1 className="text-xl font-semibold">Inventário inicial{localNome ? <span className="text-muted"> · {localNome}</span> : ""}</h1>
-          <p className="text-xs text-muted">Cada aba é um lugar do café (geladeira, freezer, despensa). Vá de lugar em lugar: digite o que tem, o preço que pagou e, se souber, a validade.</p>
+          <p className="text-xs text-muted">Digite o que tem, o preço que pagou e, se souber, a validade. As abas por lugar são opcionais.</p>
         </div>
         <button className="botao-secundario" onClick={() => setLendo(true)}><Icone nome="camera" className="h-4 w-4" />Bipar</button>
         {gestor && <button className="botao-primario" onClick={() => setCriando({ categoria: categoriaAberta && categoriaAberta !== TODOS ? categoriaAberta : undefined })}><Icone nome="mais" className="h-4 w-4" />Novo insumo</button>}

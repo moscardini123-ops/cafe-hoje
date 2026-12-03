@@ -140,10 +140,7 @@ export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExi
             <input id="ins-nome" className="campo" value={f.nome} onChange={(e) => set("nome", e.target.value)} autoFocus={!insumo} /></label>
           <label className="space-y-1"><span className="text-sm font-medium">Marca <span className="text-muted">(principal)</span></span>
             <input id="ins-marca" className="campo" placeholder="ex.: Campo Belo" value={f.marca} onChange={(e) => set("marca", e.target.value)} /></label>
-          <label className="space-y-1"><span className="text-sm font-medium">Onde fica</span>
-            <input id="ins-categoria" className="campo" list="categorias-insumo" placeholder="Geladeira, Freezer, Despensa…" value={f.categoria} onChange={(e) => set("categoria", e.target.value)} />
-            <datalist id="categorias-insumo">{categorias.map((c) => <option key={c} value={c} />)}</datalist>
-            <span className="block text-xs text-muted">Vira a aba do inventário e o bloco da tela de Estoque. Use os lugares que já existem; só crie outro se for um lugar novo de verdade.</span></label>
+
           <label className="space-y-1"><span className="text-sm font-medium">Como você conta esse item?</span>
             <select id="ins-unidade" className="campo" value={f.unidade} onChange={(e) => set("unidade", e.target.value)}>
               {(Object.keys(UNIDADES) as Unidade[]).map((u) => <option key={u} value={u}>{UNIDADES[u]}</option>)}
@@ -166,6 +163,10 @@ export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExi
             <input id="ins-preco" className="campo" inputMode="decimal" placeholder={precoAtualEmb ? precoAtualEmb.toFixed(2).replace(".", ",") : "0,00"} value={f.preco} onChange={(e) => set("preco", e.target.value)} disabled={!porPeca && !fator} />
             <span className="block text-xs text-muted">{!porPeca && !fator ? "Defina a embalagem antes." : precoAtualEmb ? `hoje: ${precoAtualEmb.toFixed(2).replace(".", ",")}. ` : ""}A próxima compra atualiza sozinho.</span></label>
           {maisOpcoes && (<>
+          <label className="space-y-1"><span className="text-sm font-medium">Onde fica <span className="text-muted">(opcional)</span></span>
+            <input id="ins-categoria" className="campo" list="categorias-insumo" placeholder="Geladeira, Freezer, Despensa…" value={f.categoria} onChange={(e) => set("categoria", e.target.value)} />
+            <datalist id="categorias-insumo">{categorias.map((c) => <option key={c} value={c} />)}</datalist>
+            <span className="block text-xs text-muted">Só agrupa a lista quando você pede &ldquo;agrupado por lugar&rdquo;.</span></label>
           <label className="space-y-1"><span className="text-sm font-medium">Tipo de item</span>
             <select id="ins-tipo" className="campo" value={f.tipo} onChange={(e) => set("tipo", e.target.value)}>
               {(Object.keys(TIPOS_INSUMO) as TipoInsumo[]).map((t) => <option key={t} value={t}>{TIPOS_INSUMO[t]}</option>)}
@@ -209,7 +210,7 @@ export function EditorInsumo({ insumo, categorias, localizacoes = [], codigosExi
           <label className="space-y-1 sm:col-span-2"><span className="text-sm font-medium">Observação</span>
             <input id="ins-obs" className="campo" value={f.observacao} onChange={(e) => set("observacao", e.target.value)} /></label>
           </>) : (
-            <button type="button" className="text-left text-sm text-primary underline sm:col-span-2" onClick={() => setMaisOpcoes(true)}>Mais opções (tipo, localização, mínimo, validade, contagem semanal)</button>
+            <button type="button" className="text-left text-sm text-primary underline sm:col-span-2" onClick={() => setMaisOpcoes(true)}>Mais opções (onde fica, tipo, mínimo, validade, contagem semanal)</button>
           )}
         </div>
         <div className="flex gap-2 border-t border-border px-5 py-3">

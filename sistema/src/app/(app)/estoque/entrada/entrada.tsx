@@ -14,7 +14,7 @@ const hojeISO = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_
 const somaDias = (n: number) => { const d = new Date(hojeISO() + "T12:00:00"); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
 export function Entrada() {
-  const { supabase, itens, fornecedores, codigos, carregando, gestor, recarregar, localId, localNome } = useEstoque();
+  const { supabase, itens, fornecedores, codigos, carregando, gestor, recarregar, localId, localNome, consolidado } = useEstoque();
   const [embalagem, setEmbalagem] = useState<number | null>(null);
   const [criando, setCriando] = useState<{ nome: string; codigo?: string } | null>(null);
   const { avisar, Aviso } = useAviso();
@@ -88,6 +88,12 @@ export function Entrada() {
   }
 
   if (carregando) return <p className="text-muted">Carregando…</p>;
+  if (consolidado) return (
+    <div className="max-w-lg rounded-2xl border border-border bg-card p-4 text-sm">
+      <p className="font-medium">Escolha uma unidade no topo da tela</p>
+      <p className="text-muted">A visão &ldquo;Todas as unidades&rdquo; é só para consultar. Para lançar, selecione Casa, Córrego ou Cambuí.</p>
+    </div>
+  );
 
   return (
     <div className="max-w-lg">
