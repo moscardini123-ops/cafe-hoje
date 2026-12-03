@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const ROTAS_PUBLICAS = ["/login", "/auth"];
+const ROTAS_PUBLICAS = ["/login", "/auth", "/api/telegram"]; // a rota do bot valida o segredo do Telegram por conta própria
 
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
