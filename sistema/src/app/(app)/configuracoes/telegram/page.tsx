@@ -6,20 +6,24 @@ import { liberarChat, registrarWebhook, removerChat, testarAvisos, testarLembret
 
 export const metadata = { title: "Bot do Telegram" };
 
-export default async function PaginaTelegram({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
-  const { msg } = await searchParams;
+export default function PaginaTelegram({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <header>
         <h1 className="text-2xl font-semibold">Bot do Telegram</h1>
         <p className="text-sm text-muted">Quem pode falar com o bot, em nome de quem os registros entram e se o Telegram está apontando para este sistema.</p>
       </header>
-      {msg && <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm">{msg}</p>}
       <Suspense fallback={<p className="text-sm text-muted">Carregando…</p>}>
+        <Aviso searchParams={searchParams} />
         <Conteudo />
       </Suspense>
     </div>
   );
+}
+
+async function Aviso({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
+  const { msg } = await searchParams;
+  return msg ? <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm">{msg}</p> : null;
 }
 
 interface ChatTelegram { chat_id: number; nome_telegram: string; perfil_id: string | null; local_padrao: string | null; ultimo_contato: string; avisos: boolean; lembrete_contagem: boolean }
