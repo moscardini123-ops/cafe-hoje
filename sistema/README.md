@@ -67,7 +67,7 @@ Criar usuários: o auto-cadastro está desligado. Novos acessos são criados no 
 | `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys (só para o bot) |
 | `SUPABASE_SECRET_KEY` | Supabase → Project Settings → API Keys → Secret keys (`sb_secret_...`, só para o bot) |
 | `TELEGRAM_WEBHOOK_SECRET` | opcional; se faltar, é derivado do token |
-| `GROQ_API_KEY` ou `OPENAI_API_KEY` | opcional, para o bot entender áudio (console.groq.com tem plano grátis) |
+| `GROQ_API_KEY`, `OPENAI_API_KEY` ou `DEEPGRAM_API_KEY` | opcional, para o bot entender áudio (Groq e Deepgram têm plano grátis) |
 | `CRON_SECRET` | opcional, qualquer senha longa; protege o cron diário de avisos (`vercel.json`) |
 
 A chave publicável pode ficar no navegador; a segurança vem das políticas de RLS. A chave secreta só é lida no servidor, pela rota `/api/telegram`, e nunca chega ao navegador.

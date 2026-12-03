@@ -38,7 +38,7 @@ async function Conteudo() {
     SUPABASE_SECRET_KEY: !!process.env.SUPABASE_SECRET_KEY,
   };
   const opcionais = {
-    "GROQ_API_KEY ou OPENAI_API_KEY": { ok: !!(process.env.GROQ_API_KEY || process.env.OPENAI_API_KEY), para: "entender mensagens de áudio" },
+    "GROQ_API_KEY, OPENAI_API_KEY ou DEEPGRAM_API_KEY": { ok: !!(process.env.GROQ_API_KEY || process.env.OPENAI_API_KEY || process.env.DEEPGRAM_API_KEY), para: "entender mensagens de áudio" },
     CRON_SECRET: { ok: !!process.env.CRON_SECRET, para: "avisos diários e lembrete de contagem automáticos (qualquer senha longa inventada)" },
   };
   interface InfoWebhook { url?: string; pending_update_count?: number; last_error_message?: string; last_error_date?: number }
