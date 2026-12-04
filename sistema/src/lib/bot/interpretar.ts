@@ -72,14 +72,17 @@ export async function carregarLocais(supabase: SupabaseClient): Promise<Local[]>
 
 export async function carregarCatalogo(supabase: SupabaseClient): Promise<Catalogo> {
   const desde = new Date(Date.now() - 7 * 86400e3).toISOString();
-  const [{ data: linhas }, locais, { data: produtos }, { data: movs }, { count: notas }, { data: pedidosRaw }] = await Promise.all([
+  const [{ data: linhas }, locais, { data: produtos }, { data: movs }, { count: notas }, { data: pedidosRaw }, { data: obsRaw }] = await Promise.all([
     supabase.from("v_estoque_local").select("id, nome, marca, unidade, embalagem_qtd, embalagem_nome, estoque_minimo, tipo, local_id, local_nome, saldo, proximo_vencimento, qtd_vencida, qtd_vencendo_7d, dias_cobertura, custo_medio, consumo_diario").eq("ativo", true).order("nome"),
     carregarLocais(supabase),
     supabase.from("v_fichas_custo").select("produto_id, nome, rendimento, preparo").eq("tem_ficha", true).order("nome"),
     supabase.from("movimentos").select("tipo, motivo, quantidade, custo_unitario, local_id, local_contraparte").gte("criado_em", desde),
     supabase.from("notas_pendentes").select("id", { count: "exact", head: true }).is("processada_em", null),
     supabase.from("pedidos").select("id, insumo_id, quantidade, origem_id, destino_id, pedido_em, observacao, insumos(nome, unidade), origem:locais!pedidos_origem_id_fkey(nome), destino:locais!pedidos_destino_id_fkey(nome)").is("atendido_em", null).is("cancelado_em", null).order("pedido_em"),
+    supabase.from("insumos").select("id, observacao").eq("ativo", true).neq("observacao", ""),
   ]);
+  // Observações do cadastro viram "memória" do bot (ex.: "bolo gelado é sempre em pedaços").
+  const obsPorInsumo = new Map(((obsRaw ?? []) as { id: string; observacao: string }[]).map((o) => [o.id, o.observacao.replace(/\s+/g, " ").trim().slice(0, 160)]));
   const porInsumo = new Map<string, LinhaCatalogo[]>();
   for (const l of (linhas ?? []) as LinhaCatalogo[]) {
     const lista = porInsumo.get(l.id) ?? [];
@@ -100,7 +103,8 @@ export async function carregarCatalogo(supabase: SupabaseClient): Promise<Catalo
     const abaixo = Number(i.estoque_minimo) > 0 && ls.reduce((s, l) => s + Number(l.saldo), 0) < Number(i.estoque_minimo) ? " | ABAIXO DO MÍNIMO" : "";
     const custo = Number(i.custo_medio) > 0 ? ` | custo R$ ${n1(i.custo_medio)}/${i.unidade}` : "";
     const feito = i.tipo === "produzido" ? " | FEITO NA CASA" : "";
-    return `${i.id} | ${i.nome}${i.marca ? ` (${i.marca})` : ""} | ${i.unidade}${emb}${custo}${minimo}${feito} | saldo: ${saldos}${abaixo}`;
+    const obs = obsPorInsumo.get(i.id);
+    return `${i.id} | ${i.nome}${i.marca ? ` (${i.marca})` : ""} | ${i.unidade}${emb}${custo}${minimo}${feito} | saldo: ${saldos}${abaixo}${obs ? ` | obs: ${obs}` : ""}`;
   }).join("\n");
 
   const produtosTexto = ((produtos ?? []) as { produto_id: string; nome: string; rendimento: number; preparo: boolean }[])
@@ -166,9 +170,8 @@ export async function interpretar(supabase: SupabaseClient, mensagem: string, ct
   const destinos = locais.filter((l) => l.destino);
   const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
 
-  const sistema = `Você é o assistente de estoque do Café da Mantiqueira. A pessoa (${ctx.nome}) escreve pelo Telegram${ctx.grupo ? ", num grupo da equipe," : ""} do jeito dela, sobre compras, retiradas, envios para as lojas, contagens e produção. Sua tarefa é transformar isso em ações estruturadas para o sistema de estoque, responder perguntas sobre o estoque, ou perguntar o que falta.
-
-Hoje é ${hoje}.
+  // Bloco fixo (regras): igual em toda chamada, fica no cache de prompt. Bloco variável (dia, pessoa, catálogo, resumo) vem depois.
+  const regras = `Você é o assistente de estoque do Café da Mantiqueira. A pessoa escreve pelo Telegram, sozinha ou num grupo da equipe, do jeito dela, sobre compras, retiradas, envios para as lojas, contagens e produção. Sua tarefa é transformar isso em ações estruturadas para o sistema de estoque, responder perguntas sobre o estoque, ou perguntar o que falta.
 
 COMO O ESTOQUE FUNCIONA:
 - A ${casa.nome} é o depósito e a cozinha de produção. A pessoa registra ali: compras (entrada), retiradas de ingredientes para produzir ("peguei 3 farinhas, 2 ovos" = saída motivo producao), itens prontos que ela fez ("fiz 3 tortas de morango" = produção, ENTRADA do item pronto) e o que levou para as lojas (envio).
@@ -176,24 +179,11 @@ COMO O ESTOQUE FUNCIONA:
 - O Café Córrego tem estoque próprio: recebe o que a Casa envia (vira transferência) e é baixado AUTOMATICAMENTE pelas vendas do GrandChef (sistema do caixa) usando as fichas técnicas. Ninguém precisa dar saída manual no Córrego por venda. O Empório fica dentro do Café Córrego.
 - O Café Cambuí não tem estoque: o que vai para lá sai da Casa como envio e pronto.
 
-LOCAIS COM ESTOQUE:
-${comEstoque.map((l) => `${l.id} | ${l.nome}${l.padrao ? " (depósito e produção)" : " (loja; baixa automática pelas vendas)"}`).join("\n")}
-LOJAS QUE RECEBEM ENVIOS E PEDIDOS:
-${destinos.map((l) => `${l.id} | ${l.nome}`).join("\n")}
 Regras de local:
 - Toda compra entra em ${casa.nome}, mesmo que a pessoa diga que foi "pro Córrego" ou "pro Empório" (local_id = Casa). Se ela comprou e já levou direto para a loja, proponha a compra na Casa e um envio para a loja.
 - "Levei/mandei/separei X pro Córrego (ou Cambuí, ou Empório = Córrego)" = tipo envio: sai da ${casa.nome} (origem_id) para a loja citada (destino_id). Sem loja dita, pergunte para qual loja foi. Nunca proponha saída comum ou contagem para isso.
 - Saída (peguei, joguei fora, venceu, usamos) e produção acontecem em ${casa.nome}, salvo se a pessoa disser que foi na loja. Contagem acontece onde a pessoa disser (sem dizer, ${casa.nome}).
 - Se a pessoa disser que vendeu algo no Córrego, não registre saída: explique que as vendas do caixa já baixam o estoque de lá sozinhas.
-
-CATÁLOGO DE INSUMOS (id | nome (marca) | unidade de controle | embalagem | custo | mínimo | saldo por unidade e avisos):
-${catalogo}
-
-PRODUTOS COM FICHA TÉCNICA (só para PLANEJAMENTO; id | nome | rendimento):
-${produtos}
-
-RESUMO DA SEMANA:
-${resumo}
 
 Regras de interpretação:
 - Converta sempre para a unidade de controle do insumo. Use a embalagem do catálogo quando a pessoa falar em latas/pacotes/caixas. Se ela disser um tamanho diferente do catálogo, use o que ela disse.
@@ -219,9 +209,27 @@ Regras de interpretação:
 - Resposta curta, calorosa, sem jargão técnico. Nunca mostre ids.
 - Nada é gravado até a pessoa confirmar: nunca diga "anotado", "registrado" ou "feito" na resposta. Prefira "Entendi:" ou "Então é assim:".`;
 
-  const mensagens: Anthropic.MessageParam[] = ctx.historico.slice(-10).map((h) => ({
+  const dados = `Hoje é ${hoje}. Quem escreve: ${ctx.nome}${ctx.grupo ? " (num grupo da equipe)" : ""}.
+
+LOCAIS COM ESTOQUE:
+${comEstoque.map((l) => `${l.id} | ${l.nome}${l.padrao ? " (depósito e produção)" : " (loja; baixa automática pelas vendas)"}`).join("\n")}
+LOJAS QUE RECEBEM ENVIOS E PEDIDOS:
+${destinos.map((l) => `${l.id} | ${l.nome}`).join("\n")}
+
+CATÁLOGO DE INSUMOS (id | nome (marca) | unidade de controle | embalagem | custo | mínimo | saldo por unidade e avisos | obs do cadastro, que vale como regra):
+${catalogo}
+
+PRODUTOS COM FICHA TÉCNICA (só para PLANEJAMENTO; id | nome | rendimento):
+${produtos}
+
+RESUMO DA SEMANA:
+${resumo}`;
+
+  const recentes = ctx.historico.slice(-10);
+  const mensagens: Anthropic.MessageParam[] = recentes.map((h, k) => ({
     role: h.papel === "usuario" ? "user" : "assistant",
-    content: h.texto,
+    // O JSON das propostas antigas só pesa; a pendente atual vai junto da mensagem. Mantém só na última fala do bot.
+    content: k === recentes.length - 1 ? h.texto : h.texto.split("\n[ações propostas:")[0],
   }));
   if (mensagens.length && mensagens[0].role === "assistant") mensagens.shift();
   let conteudo = mensagem;
@@ -234,11 +242,12 @@ Regras de interpretação:
   });
 
   const client = new Anthropic();
+  const t0 = Date.now();
   // Streaming: com max_tokens alto o SDK recusa chamada comum ("Streaming is required...").
   const resposta = await client.messages.stream({
     model: "claude-opus-5-5",
     max_tokens: 24000,  // listas grandes viram dezenas de ações; com pouco espaço o JSON sai cortado
-    system: [{ type: "text", text: sistema, cache_control: { type: "ephemeral" } }],
+    system: [{ type: "text", text: regras, cache_control: { type: "ephemeral" } }, { type: "text", text: dados }],
     messages: mensagens,
     thinking: { type: "adaptive" },
     output_config: { effort: "medium", format: zodOutputFormat(Resposta) },
@@ -246,6 +255,8 @@ Regras de interpretação:
     if (e instanceof Error && /parse structured output|Unterminated/i.test(e.message)) throw new Error("A lista ficou grande demais para eu responder de uma vez. Manda em duas ou três partes, por favor.");
     throw e;
   });
+  const u = resposta.usage;
+  console.log(`bot interpretar: ${Date.now() - t0} ms | entrada ${u.input_tokens} (cache lida ${u.cache_read_input_tokens ?? 0}, gravada ${u.cache_creation_input_tokens ?? 0}) | saída ${u.output_tokens} | ${resposta.stop_reason}`);
   if (resposta.stop_reason === "max_tokens") throw new Error("A lista ficou grande demais para eu responder de uma vez. Manda em duas ou três partes, por favor.");
   if (!resposta.parsed_output) throw new Error("Não consegui interpretar a mensagem.");
   return resposta.parsed_output;
