@@ -1,6 +1,6 @@
 import { criarClienteAdmin } from "@/lib/supabase/admin";
 import { MOTIVOS, qtd, type Motivo } from "@/lib/tipos";
-import { carregarLocais, inicioHojeISO } from "./interpretar";
+import { carregarLocais } from "./interpretar";
 import { cabecalho, enviarMensagem, esc } from "./telegram";
 
 interface Linha {
@@ -57,10 +57,16 @@ export async function rodarFechamento() {
   return { enviados, falhas };
 }
 
-/** As movimentações de hoje (desde 0h em São Paulo), agrupadas por tipo e por item. Também responde "fechamento" no bot. */
+/** Início da janela do fechamento: ontem às 21h em São Paulo (= 0h UTC de hoje), para um fechamento emendar no anterior. */
+function inicioJanelaFechamento() {
+  const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  return `${hoje}T00:00:00.000Z`;
+}
+
+/** As movimentações desde ontem às 21h, agrupadas por tipo e por item. Também responde "fechamento" no bot. */
 export async function textoFechamento(supabase: ReturnType<typeof criarClienteAdmin>, locais: { id: string; nome: string }[]) {
   type M = { tipo: string; motivo: string; quantidade: number; custo_unitario: number; local_id: string; local_contraparte: string | null; insumo_id: string; insumos: { nome: string; unidade: string } | null };
-  const { data } = await supabase.from("movimentos").select("tipo, motivo, quantidade, custo_unitario, local_id, local_contraparte, insumo_id, insumos(nome, unidade)").gte("criado_em", inicioHojeISO());
+  const { data } = await supabase.from("movimentos").select("tipo, motivo, quantidade, custo_unitario, local_id, local_contraparte, insumo_id, insumos(nome, unidade)").gte("criado_em", inicioJanelaFechamento());
   const m = (data ?? []) as unknown as M[];
   const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const nomeLocal = (id: string | null) => (locais.find((l) => l.id === id)?.nome ?? "?").replace(" (depósito e produção)", "").replace("Café ", "");
@@ -102,9 +108,9 @@ export async function textoFechamento(supabase: ReturnType<typeof criarClienteAd
   if (perdas.length) blocos.push(`🗑 <b>Perdas e outras saídas</b> (${brl(total(perdas))})\n${lista(perdas, (g) => `• ${esc(g.nome)}: ${q(g)} (${esc(MOTIVOS[g.chave2 as Motivo]?.rotulo ?? g.chave2 ?? "")})`)}`);
   if (ajustes.length) blocos.push(`📋 <b>Contagens</b>\n${lista(ajustes, (g) => `• ${esc(g.nome)}: ${g.chave2 === "ajuste_entrada" ? "sobrou" : "faltou"} ${q(g)}`)}`);
   if (estornos.length) blocos.push(`↩️ <b>Estornos</b>\n${lista(estornos, (g) => `• ${esc(g.nome)}: ${q(g)}`)}`);
-  const titulo = cabecalho("📒", "Movimentações de hoje", hojeBR());
-  if (!blocos.length) return `${titulo}Nenhuma movimentação registrada hoje.`;
-  return `${titulo}${m.length} lançamentos no dia.\n\n${blocos.join("\n\n")}`;
+  const titulo = cabecalho("📒", "Movimentações do dia", hojeBR());
+  if (!blocos.length) return `${titulo}Nenhuma movimentação desde ontem às 21h.`;
+  return `${titulo}${m.length} lançamentos desde ontem às 21h.\n\n${blocos.join("\n\n")}`;
 }
 
 /** Rotina diária: avisos de estoque para quem pediu e, na segunda, lembrete de contagem. */
