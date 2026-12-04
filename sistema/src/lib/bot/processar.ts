@@ -10,13 +10,21 @@ import {
 } from "./telegram";
 
 interface Usuario { chat_id: number; nome_telegram: string; perfil_id: string | null; local_padrao: string | null }
-interface Pendente { acoes: AcaoBot[]; autor: number; perfil_id: string; nota_id?: string; nota_foto?: string; rascunho?: boolean }
+interface Pendente { acoes: AcaoBot[]; autor: number; perfil_id: string; nota_id?: string; nota_foto?: string; rascunho?: boolean; em?: string }
 interface UltimoRegistro { em: string; perfil_id: string; autor: number; resumo: string }
 interface Conversa {
   chat_id: number; pendente: Pendente | null; ultimo_registro: UltimoRegistro | null;
   historico: { papel: "usuario" | "bot"; texto: string; em: string }[];
   ultimo_update_id: number | null;
+  fila?: MensagemTelegram[] | null;
 }
+
+/** Travas de proteção: uma mensagem por vez por chat, proposta expira, mensagem repetida pede confirmação. */
+const PENDENTE_VALIDA_MS = 3 * 3600e3;   // proposta sem confirmação por 3 h é descartada
+const TRAVA_MAX_MS = 5 * 60e3;           // trava "presa" (função caiu) é ignorada depois de 5 min
+const REPETIDA_JANELA_MS = 15 * 60e3;    // mensagem igual à anterior em 15 min pede confirmação
+const horaBR = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+const normalizar = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim();
 
 const SIM = /^(sim|s|ok|okay|pode|confirma|confirmo|isso|certo|beleza|bora|manda|registra|👍|✅)[.! ]*$/i;
 const NAO = /^(n[aã]o|cancela|cancelar|esquece|deixa|para|errado|❌)[.! ]*$/i;
@@ -39,7 +47,7 @@ const AJUDA = `${cabecalho("🤖", "Como me usar")}Oi! Eu cuido do estoque do Ca
 
 Eu mostro o que entendi e você toca em <b>Registrar</b>.`;
 
-export async function processarUpdate(update: UpdateTelegram) {
+export async function processarUpdate(update: UpdateTelegram, opts: { daFila?: boolean } = {}) {
   if (update.callback_query) return processarClique(update.callback_query, update.update_id);
   const msg = update.message ?? update.edited_message;
   if (!msg || msg.from?.is_bot) return;
@@ -52,7 +60,7 @@ export async function processarUpdate(update: UpdateTelegram) {
   const supabase = criarClienteAdmin();
 
   const { u, conversa, novo } = await carregarEstado(supabase, remetente, nome, chat_id, update.update_id, grupo ? msg.chat.title ?? "grupo" : "", msg.chat.type);
-  if (!novo) return; // Telegram reenviou um update já tratado
+  if (!novo && !opts.daFila) return; // Telegram reenviou um update já tratado
 
   const responderA = grupo ? msg.message_id : undefined;
   if (!u.perfil_id) {
@@ -62,6 +70,28 @@ export async function processarUpdate(update: UpdateTelegram) {
   }
 
   const env: OpcoesEnvio = { responderA, ack: null };
+
+  // Trava: só uma mensagem por vez em cada chat. Se o bot ainda está tratando a anterior, esta entra na fila e é tratada em seguida, na ordem.
+  if (!(await travar(supabase, chat_id))) {
+    await supabase.from("telegram_conversas").update({ fila: [...(conversa.fila ?? []), msg] }).eq("chat_id", chat_id);
+    await enviarAck(chat_id, "📥 Recebi. Estou terminando a mensagem anterior e já cuido desta.", responderA);
+    return;
+  }
+
+  // Proposta antiga sem confirmação: descarta, para a mensagem nova não se misturar com ela.
+  if (conversa.pendente?.em && Date.now() - new Date(conversa.pendente.em).getTime() > PENDENTE_VALIDA_MS) {
+    const hora = horaBR(conversa.pendente.em);
+    await salvarConversa(supabase, chat_id, null, conversa.historico);
+    conversa.pendente = null;
+    const textoSim = (msg.text ?? "").trim();
+    if (SIM.test(textoSim) || NAO.test(textoSim)) {
+      await destravar(supabase, chat_id);
+      await enviarMensagem(chat_id, `${cabecalho("⌛", "Proposta antiga")}A proposta das ${hora} ficou mais de 3 horas sem confirmação e eu descartei. Se ainda valer, manda de novo o que quer registrar.`, env);
+      return await drenarFila(supabase, chat_id, update.update_id);
+    }
+    await enviarMensagem(chat_id, `${cabecalho("⌛", "Proposta antiga")}A proposta das ${hora} ficou mais de 3 horas sem confirmação e eu descartei. Vou tratar só esta mensagem nova.`, env);
+  }
+
   try {
     if (msg.photo?.length) {
       env.ack = await enviarAck(chat_id, "🔍 Lendo a nota, um instante…", responderA);
@@ -101,7 +131,13 @@ export async function processarUpdate(update: UpdateTelegram) {
 
     env.ack = env.ack ?? (await enviarAck(chat_id, "⏳ Um instante, deixa eu ver…", responderA));
     await mostrarDigitando(chat_id);
-    const r = await interpretar(supabase, texto, {
+    // Mensagem igual à anterior, pouco tempo depois e sem nada pendente: o modelo pergunta se é registro novo ou repetição.
+    const anterior = [...conversa.historico].reverse().find((x) => x.papel === "usuario");
+    const repetida = !!anterior && !conversa.pendente && normalizar(anterior.texto) === normalizar(texto) && Date.now() - new Date(anterior.em).getTime() < REPETIDA_JANELA_MS;
+    const textoModelo = repetida
+      ? `[AVISO DO SISTEMA: esta mensagem é idêntica à que a pessoa mandou às ${horaBR(anterior!.em)} e que já foi tratada (veja o histórico). Se aquela virou registro, NÃO proponha de novo: pergunte se é um registro NOVO (mais uma vez a mesma quantidade) ou se foi mandada repetida sem querer. Se era só uma pergunta, responda normalmente.]\n\n${texto}`
+      : texto;
+    const r = await interpretar(supabase, textoModelo, {
       nome: nome || u.nome_telegram,
       localPadrao: u.local_padrao,
       pendente: conversa.pendente,
@@ -113,7 +149,31 @@ export async function processarUpdate(update: UpdateTelegram) {
     console.error("bot telegram", e);
     const m = e instanceof Error ? e.message : String(e);
     await enviarMensagem(chat_id, `${cabecalho("⚠️", "Deu problema")}Ops, deu um problema aqui do meu lado e não registrei nada. Tenta de novo daqui a pouco.\n<i>${esc(m).slice(0, 300)}</i>`, env);
+  } finally {
+    await destravar(supabase, chat_id);
   }
+  await drenarFila(supabase, chat_id, update.update_id);
+}
+
+/** Tenta pegar a trava do chat. Falha se outra mensagem está sendo tratada há menos de 5 min. */
+async function travar(supabase: SupabaseClient, chat_id: number) {
+  const limite = new Date(Date.now() - TRAVA_MAX_MS).toISOString();
+  const { data } = await supabase.from("telegram_conversas").update({ processando_em: new Date().toISOString() })
+    .eq("chat_id", chat_id).or(`processando_em.is.null,processando_em.lt.${limite}`).select("chat_id");
+  return (data?.length ?? 0) > 0;
+}
+
+async function destravar(supabase: SupabaseClient, chat_id: number) {
+  await supabase.from("telegram_conversas").update({ processando_em: null }).eq("chat_id", chat_id);
+}
+
+/** Mensagens que chegaram enquanto o bot estava ocupado: trata uma a uma, na ordem. */
+async function drenarFila(supabase: SupabaseClient, chat_id: number, update_id: number) {
+  const { data } = await supabase.from("telegram_conversas").select("fila").eq("chat_id", chat_id).maybeSingle();
+  const fila = ((data?.fila ?? []) as MensagemTelegram[]);
+  if (!fila.length) return;
+  await supabase.from("telegram_conversas").update({ fila: [] }).eq("chat_id", chat_id);
+  for (const m of fila) await processarUpdate({ update_id, message: m }, { daFila: true });
 }
 
 /** Quem escreveu (telegram_usuarios, por pessoa) e a conversa (telegram_conversas, por chat/grupo). */
@@ -205,7 +265,7 @@ async function responderProposta(
   supabase: SupabaseClient, u: Usuario, conversa: Conversa, remetente: number, textoUsuario: string,
   r: Awaited<ReturnType<typeof interpretar>>, prefixo: string, chat_id: number, env: OpcoesEnvio = {}, nota?: { id: string; foto: string },
 ) {
-  const base = { autor: remetente, perfil_id: u.perfil_id!, nota_id: nota?.id ?? conversa.pendente?.nota_id, nota_foto: nota?.foto ?? conversa.pendente?.nota_foto };
+  const base = { autor: remetente, perfil_id: u.perfil_id!, nota_id: nota?.id ?? conversa.pendente?.nota_id, nota_foto: nota?.foto ?? conversa.pendente?.nota_foto, em: new Date().toISOString() };
 
   // Planejamento: calcula insumos e faltas; a compra só é montada depois de um clique (dupla confirmação).
   const planos = r.acoes.filter((a) => a.tipo === "planejamento");
