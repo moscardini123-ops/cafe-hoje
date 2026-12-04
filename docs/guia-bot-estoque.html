@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Guia do Bot do Estoque</title>
+<style>
+  :root{
+    --cafe:#4a2c1a; --cafe2:#6b3f26; --creme:#fbf4e8; --papel:#fffdf8; --terra:#d9733a; --verde:#3f8f5a; --verde2:#e7f4ea;
+    --vermelho:#c75a4a; --vermelho2:#fbeae7; --amarelo:#f3c969; --cinza:#6e625a; --linha:#eadfce; --azul:#3b6fa0; --azul2:#e8f0f8;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#ddd;font-family:Inter,"Noto Color Emoji",sans-serif;color:var(--cafe);-webkit-font-smoothing:antialiased}
+  .page{width:1080px;height:1920px;background:var(--creme);position:relative;overflow:hidden;padding:56px 64px 48px;display:flex;flex-direction:column;gap:26px;page-break-after:always}
+  .page:last-child{page-break-after:auto}
+  .topo{display:flex;align-items:center;gap:24px}
+  .logo{width:120px;height:120px;border-radius:32px;background:var(--cafe);display:flex;align-items:center;justify-content:center;font-size:64px;box-shadow:0 10px 24px rgba(74,44,26,.25)}
+  .topo h1{font-size:50px;line-height:1.05;letter-spacing:-.02em;font-weight:800}
+  .topo p{font-size:25px;color:var(--cinza);margin-top:8px;font-weight:500}
+  .faixa{background:var(--cafe);color:#fff;border-radius:28px;padding:26px 32px;display:flex;align-items:center;gap:22px}
+  .faixa .n{font-size:40px}
+  .faixa b{font-size:30px;display:block;letter-spacing:-.01em}
+  .faixa span{font-size:23px;opacity:.9;display:block;margin-top:4px}
+  h2{font-size:32px;font-weight:800;letter-spacing:-.01em;display:flex;align-items:center;gap:12px}
+  h2 small{font-size:21px;color:var(--cinza);font-weight:500;margin-left:6px}
+  .passos{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+  .passo{background:var(--papel);border:2px solid var(--linha);border-radius:24px;padding:22px 22px 20px;text-align:center}
+  .passo .num{width:48px;height:48px;border-radius:50%;background:var(--terra);color:#fff;font-weight:800;font-size:26px;display:inline-flex;align-items:center;justify-content:center;margin-bottom:12px}
+  .passo .ic{font-size:46px;margin-bottom:8px}
+  .passo b{display:block;font-size:24px;margin-bottom:6px}
+  .passo span{font-size:20px;color:var(--cinza);line-height:1.3}
+  .cards{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .card{background:var(--papel);border:2px solid var(--linha);border-radius:24px;padding:20px 22px 18px}
+  .card .t{display:flex;align-items:center;gap:12px;font-size:25px;font-weight:800;margin-bottom:12px}
+  .card .t .ic{font-size:34px}
+  .bolha{background:#dcf8c6;border-radius:18px 18px 4px 18px;padding:12px 16px;font-size:21px;line-height:1.3;margin:8px 0 0 28px;position:relative;box-shadow:0 1px 1px rgba(0,0,0,.08)}
+  .bolha::after{content:"";position:absolute;right:-8px;bottom:0;border:8px solid transparent;border-left-color:#dcf8c6;border-bottom-color:#dcf8c6}
+  .bolha.bot{background:#fff;border-radius:18px 18px 18px 4px;margin:8px 28px 0 0}
+  .bolha.bot::after{right:auto;left:-8px;border-left-color:transparent;border-right-color:#fff;border-bottom-color:#fff}
+  .bolha .hora{font-size:15px;color:#7a8a7a;float:right;margin:8px 0 0 10px}
+  .lista{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .bloco{border-radius:24px;padding:22px 24px}
+  .bloco.ok{background:var(--verde2);border:2px solid #cfe6d6}
+  .bloco.nao{background:var(--vermelho2);border:2px solid #f0cfc8}
+  .bloco h3{font-size:27px;font-weight:800;margin-bottom:12px;display:flex;align-items:center;gap:10px}
+  .bloco.ok h3{color:var(--verde)} .bloco.nao h3{color:var(--vermelho)}
+  .bloco li{list-style:none;font-size:21px;line-height:1.35;padding:7px 0 7px 38px;position:relative;color:#3b2a1f}
+  .bloco.ok li::before{content:"✅";position:absolute;left:0;top:7px;font-size:22px}
+  .bloco.nao li::before{content:"❌";position:absolute;left:0;top:7px;font-size:22px}
+  .bloco li b{font-weight:700}
+  .chips{display:flex;flex-wrap:wrap;gap:12px}
+  .chip{background:var(--papel);border:2px solid var(--linha);border-radius:999px;padding:12px 20px;font-size:21px;font-weight:600}
+  .chip.magia{background:var(--amarelo);border-color:#e6b84f;color:#4a2c1a}
+  .mapa{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px}
+  .loc{background:var(--papel);border:2px solid var(--linha);border-radius:22px;padding:18px 20px}
+  .loc .ic{font-size:36px;margin-bottom:6px}
+  .loc b{display:block;font-size:23px;margin-bottom:4px}
+  .loc span{font-size:19px;color:var(--cinza);line-height:1.3}
+  .rodape{margin-top:auto;background:var(--papel);border:2px solid var(--linha);border-radius:22px;padding:18px 24px;display:flex;align-items:center;gap:18px;font-size:20px;color:var(--cinza)}
+  .rodape b{color:var(--cafe)}
+  .rodape .ic{font-size:34px}
+  .dica{background:var(--azul2);border:2px solid #cfdcec;border-radius:22px;padding:18px 24px;font-size:22px;line-height:1.35;display:flex;gap:16px;align-items:flex-start}
+  .dica .ic{font-size:34px}
+  .pag{position:absolute;right:40px;bottom:22px;font-size:17px;color:#b1a496}
+</style>
+</head>
+<body>
+
+<!-- PÁGINA 1 -->
+<section class="page" id="p1">
+  <div class="topo">
+    <div class="logo">☕</div>
+    <div>
+      <h1>Bot do Estoque<br>Café da Mantiqueira</h1>
+      <p>Guia rápido para o dia a dia. Fale com ele do seu jeito 😊</p>
+    </div>
+  </div>
+
+  <div class="faixa">
+    <div class="n">⭐</div>
+    <div>
+      <b>A regra de ouro: quantidade + item + para onde</b>
+      <span>“12 pães de queijo pro Córrego” · “4 potes de manteiga 500 g, R$ 25 cada” · “Fiz 3 tortas de frango”</span>
+    </div>
+  </div>
+
+  <div>
+    <h2>Como funciona <small>em 3 passos</small></h2>
+    <div class="passos" style="margin-top:14px">
+      <div class="passo"><div class="num">1</div><div class="ic">💬</div><b>Você escreve</b><span>ou manda áudio, do seu jeito, no grupo</span></div>
+      <div class="passo"><div class="num">2</div><div class="ic">🤖</div><b>Ele mostra o que entendeu</b><span>e pergunta se faltou algo</span></div>
+      <div class="passo"><div class="num">3</div><div class="ic">✅</div><b>Você toca em Registrar</b><span>Nada entra no estoque sem o seu OK</span></div>
+    </div>
+  </div>
+
+  <div>
+    <h2>O que registrar <small>com exemplos de verdade</small></h2>
+    <div class="cards" style="margin-top:14px">
+      <div class="card"><div class="t"><span class="ic">🛒</span>Chegou compra</div>
+        <div class="bolha">Comprei 13 pacotes de pão de queijo 2 kg, R$ 35 cada</div>
+        <div class="bolha">Chegaram no Córrego 72 águas sem gás a R$ 1,49</div>
+      </div>
+      <div class="card"><div class="t"><span class="ic">🚚</span>Levou pra loja</div>
+        <div class="bolha">Levei 7 broas pro Córrego</div>
+        <div class="bolha">Mandei 2 kg de açúcar pro Cambuí</div>
+      </div>
+      <div class="card"><div class="t"><span class="ic">👩‍🍳</span>Fez algo na Casa</div>
+        <div class="bolha">Fiz 3 tortas de frango de 10 fatias</div>
+        <div class="bolha">Assei 12 pães de queijo pro Córrego</div>
+      </div>
+      <div class="card"><div class="t"><span class="ic">🥣</span>Pegou ingrediente</div>
+        <div class="bolha">Peguei 3 farinhas e 2 dúzias de ovos pro bolo</div>
+        <div class="bolha">Usei 1 litro de leite no pudim</div>
+      </div>
+      <div class="card"><div class="t"><span class="ic">🗑️</span>Perda ou degustação</div>
+        <div class="bolha">Joguei fora 1 litro de leite que venceu</div>
+        <div class="bolha">1 bolacha de goiaba pra degustação no Córrego</div>
+      </div>
+      <div class="card"><div class="t"><span class="ic">📋</span>Contou o estoque</div>
+        <div class="bolha">Contei aqui 6 latas de milho</div>
+        <div class="bolha">Tem 12 pacotes de pão de queijo na Casa</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="dica"><span class="ic">💡</span><div><b>Pão de queijo e croissant:</b> é só dizer “assei 12 pães de queijo pro Córrego”. O bot tira o congelado da Casa sozinho e manda os assados pra loja.</div></div>
+
+  <div class="rodape"><span class="ic">🔒</span><div><b>Tranquilidade:</b> nada é gravado sem o seu “sim”. E se errou, é só escrever <b>desfaz</b>.</div></div>
+  <div class="pag">1 / 2</div>
+</section>
+
+<!-- PÁGINA 2 -->
+<section class="page" id="p2">
+  <div class="topo">
+    <div class="logo">🤝</div>
+    <div>
+      <h1>Boas maneiras<br>com o bot</h1>
+      <p>Pequenos combinados que deixam tudo mais rápido 😉</p>
+    </div>
+  </div>
+
+  <div class="lista">
+    <div class="bloco ok">
+      <h3>👍 Faça assim</h3>
+      <ul>
+        <li><b>Diga tamanho e preço:</b> “4 potes de manteiga 500 g, R$ 25 cada”.</li>
+        <li><b>Diga para onde foi:</b> Córrego, Cambuí ou fica na Casa.</li>
+        <li><b>Espere a resposta</b> antes de mandar a próxima. Se ele estiver ocupado, avisa “Recebi”.</li>
+        <li><b>Leia antes de confirmar.</b> Errou? Escreva <b>desfaz</b>.</li>
+        <li><b>Lista grande?</b> Pode mandar, mas em 2 ou 3 partes sai mais rápido.</li>
+        <li><b>Pode ser áudio.</b> Fale pausado, com números e tamanhos.</li>
+      </ul>
+    </div>
+    <div class="bloco nao">
+      <h3>👎 Evite</h3>
+      <ul>
+        <li><b>Mandar a mesma coisa duas vezes.</b> Se foram mais 12, escreva “mais 12”.</li>
+        <li><b>“Sim” sem ler.</b> O bot registra exatamente o que mostrou.</li>
+        <li><b>Registrar venda do caixa.</b> O GrandChef já baixa o estoque do Córrego sozinho.</li>
+        <li><b>Mensagem vaga:</b> “peguei uns pães e tal”. Ele vai precisar perguntar.</li>
+        <li><b>Responder uma proposta velha.</b> Depois de 3 horas sem “sim”, ela é descartada.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div>
+    <h2>Perguntas que ele responde na hora</h2>
+    <div class="chips" style="margin-top:14px">
+      <span class="chip">Quanto tem de leite?</span><span class="chip">O que está acabando?</span><span class="chip">O que vence essa semana?</span>
+      <span class="chip">O que comprar?</span><span class="chip">O que saiu hoje?</span><span class="chip">Estoque do Córrego</span><span class="chip">Quanto gastei?</span>
+    </div>
+  </div>
+
+  <div>
+    <h2>Palavras mágicas ✨</h2>
+    <div class="chips" style="margin-top:14px">
+      <span class="chip magia">desfaz → volta o último lançamento</span>
+      <span class="chip magia">fechamento → resumo do dia</span>
+      <span class="chip magia">ajuda → lembra os comandos</span>
+    </div>
+  </div>
+
+  <div>
+    <h2>Onde cada coisa fica</h2>
+    <div class="mapa" style="margin-top:14px">
+      <div class="loc"><div class="ic">🏠</div><b>Casa</b><span>Depósito e cozinha. Toda compra entra aqui.</span></div>
+      <div class="loc"><div class="ic">☕</div><b>Café Córrego</b><span>Tem estoque próprio. As vendas baixam sozinhas.</span></div>
+      <div class="loc"><div class="ic">🏘️</div><b>Café Cambuí</b><span>Sem estoque. O que vai pra lá só sai da Casa.</span></div>
+    </div>
+  </div>
+
+  <div class="dica"><span class="ic">💬</span><div>Exemplo de conversa boa:
+    <div class="bolha" style="margin-left:0;margin-top:10px">Chegaram 48 águas com gás Cristal 500 ml, R$ 1,66 cada, direto no Córrego</div>
+    <div class="bolha bot">Entendi: compra de 48 águas com gás na Casa e envio das 48 pro Córrego. Posso registrar? <b>[✅ Registrar]</b></div>
+  </div></div>
+
+  <div class="rodape"><span class="ic">⏰</span><div><b>Ele também manda sozinho:</b> 8h resumo da manhã · 21h fechamento do dia · segunda lembrete de contagem · domingo resumo da semana</div></div>
+  <div class="pag">2 / 2</div>
+</section>
+</body>
+</html>
