@@ -1,7 +1,7 @@
 import { processarUpdate } from "@/lib/bot/processar";
 import { chamarTelegram, segredoWebhook, type UpdateTelegram } from "@/lib/bot/telegram";
 
-export const maxDuration = 60;
+export const maxDuration = 300; // listas grandes levam mais de 1 minuto para interpretar
 
 const PRECISA = ["message", "edited_message", "callback_query"];
 let webhookConferido = false;

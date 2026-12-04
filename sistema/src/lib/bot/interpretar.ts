@@ -234,14 +234,15 @@ Regras de interpretação:
   });
 
   const client = new Anthropic();
-  const resposta = await client.messages.parse({
+  // Streaming: com max_tokens alto o SDK recusa chamada comum ("Streaming is required...").
+  const resposta = await client.messages.stream({
     model: "claude-opus-5-5",
     max_tokens: 24000,  // listas grandes viram dezenas de ações; com pouco espaço o JSON sai cortado
     system: [{ type: "text", text: sistema, cache_control: { type: "ephemeral" } }],
     messages: mensagens,
     thinking: { type: "adaptive" },
     output_config: { effort: "medium", format: zodOutputFormat(Resposta) },
-  }).catch((e: unknown) => {
+  }).finalMessage().catch((e: unknown) => {
     if (e instanceof Error && /parse structured output|Unterminated/i.test(e.message)) throw new Error("A lista ficou grande demais para eu responder de uma vez. Manda em duas ou três partes, por favor.");
     throw e;
   });
