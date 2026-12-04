@@ -123,7 +123,7 @@ async function Conteudo() {
                   </select>
                 </label>
                 <div className="flex flex-col gap-1 text-xs text-muted sm:col-span-4">
-                  <label className="flex items-center gap-2"><input type="checkbox" name="avisos" defaultChecked={c.avisos} /> Recebe o resumo diário (vencidos, vencendo, abaixo do mínimo, notas pendentes)</label>
+                  <label className="flex items-center gap-2"><input type="checkbox" name="avisos" defaultChecked={c.avisos} /> Recebe o resumo da manhã (vencidos, vencendo, abaixo do mínimo, vendas de ontem) e o fechamento do dia às 21h (tudo que entrou e saiu)</label>
                   <label className="flex items-center gap-2"><input type="checkbox" name="lembrete_contagem" defaultChecked={c.lembrete_contagem} /> Recebe o lembrete de contagem na segunda-feira</label>
                 </div>
                 <div className="flex gap-2">
@@ -157,7 +157,7 @@ async function Conteudo() {
                   </label>
                   <button className="botao-primario">Salvar</button>
                   <div className="flex flex-col gap-1 text-xs text-muted sm:col-span-3">
-                    <label className="flex items-center gap-2"><input type="checkbox" name="avisos" defaultChecked={g.avisos} /> O grupo recebe o resumo diário e o resumo da semana</label>
+                    <label className="flex items-center gap-2"><input type="checkbox" name="avisos" defaultChecked={g.avisos} /> O grupo recebe o resumo da manhã, o fechamento do dia (21h) e o resumo da semana</label>
                     <label className="flex items-center gap-2"><input type="checkbox" name="lembrete_contagem" defaultChecked={g.lembrete_contagem} /> O grupo recebe o lembrete de contagem na segunda-feira (dos itens da unidade acima)</label>
                   </div>
                 </form>
@@ -169,7 +169,7 @@ async function Conteudo() {
 
       <section className="rounded-xl border border-border bg-card p-4 space-y-3">
         <h2 className="font-semibold">4. Avisos automáticos</h2>
-        <p className="text-sm text-muted">Todo dia às 8h o sistema manda para as pessoas e grupos marcados acima um resumo com vencidos, vencendo em 7 dias, abaixo do mínimo, notas pendentes e as vendas de ontem no Córrego baixadas pelo GrandChef (só se houver algo). Na segunda vai também o lembrete de contagem, e no domingo o resumo da semana (compras, produção, desperdício, envios para as lojas, diferenças de contagem). Precisa de <code>CRON_SECRET</code> na Vercel.</p>
+        <p className="text-sm text-muted">Todo dia às 8h o sistema manda para as pessoas e grupos marcados acima um resumo com vencidos, vencendo em 7 dias, abaixo do mínimo, notas pendentes e as vendas de ontem no Córrego baixadas pelo GrandChef (só se houver algo). Às 21h vai o fechamento do dia: compras, produção, retiradas, envios para as lojas, vendas baixadas, perdas e contagens de hoje (também sai na hora escrevendo “fechamento” para o bot). Na segunda vai também o lembrete de contagem, e no domingo o resumo da semana (compras, produção, desperdício, envios para as lojas, diferenças de contagem). Precisa de <code>CRON_SECRET</code> na Vercel.</p>
         <div className="flex flex-wrap gap-2">
           <form action={testarAvisos}><button className="botao-secundario">Enviar resumo agora (teste)</button></form>
           <form action={testarLembrete}><button className="botao-secundario">Enviar lembrete agora (teste)</button></form>
@@ -179,7 +179,7 @@ async function Conteudo() {
 
       <section className="rounded-xl border border-border bg-card p-4 space-y-2 text-sm">
         <h2 className="font-semibold">Como a pessoa usa</h2>
-        <p>Ela escreve ou manda áudio do jeito dela: “Comprei 10 latas de Nescau 395 g, paguei 180”, “Levei 2 kg de açúcar pro Córrego”, “Joguei fora 1 litro de leite”, “Contei aqui 6 latas de milho”, “Fiz 2 receitas de pão da casa”. O bot mostra o que entendeu e ela toca em <b>Registrar</b>. Foto da nota: o bot lê os itens, propõe a compra e guarda a foto na Caixa de notas. Perguntas como “o que está acabando?”, “o que comprar?” ou “o que vence essa semana?” ele responde na hora. “Desfaz” reverte o último lançamento. “Levei 2 kg de açúcar pro Córrego” é um envio: sai da Casa e entra no estoque do Córrego, que as vendas do GrandChef baixam sozinhas (para o Cambuí, só sai da Casa). “Fiz 3 tortas de morango” põe as tortas prontas no estoque da Casa, sem baixar ingredientes; “peguei 3 farinhas e 2 ovos” é a saída dos ingredientes. “Preciso de 1 caixa de leite no Cambuí” vira um pedido para a Casa, atendido com “levei o pedido”. “Amanhã vamos fazer 3 bolos” mostra os insumos e o que falta, e monta a compra em duas etapas. “Mínimo de açúcar é 5 kg” ou “o leite agora é Piracanjuba” atualizam o cadastro.</p>
+        <p>Ela escreve ou manda áudio do jeito dela: “Comprei 10 latas de Nescau 395 g, paguei 180”, “Levei 2 kg de açúcar pro Córrego”, “Joguei fora 1 litro de leite”, “Contei aqui 6 latas de milho”, “Fiz 2 receitas de pão da casa”. O bot mostra o que entendeu e ela toca em <b>Registrar</b>. Foto da nota: o bot lê os itens, propõe a compra e guarda a foto na Caixa de notas. Perguntas como “o que está acabando?”, “o que comprar?” ou “o que vence essa semana?” ele responde na hora. “Desfaz” reverte o último lançamento. “Levei 2 kg de açúcar pro Córrego” é um envio: sai da Casa e entra no estoque do Córrego, que as vendas do GrandChef baixam sozinhas (para o Cambuí, só sai da Casa). “Fiz 3 tortas de morango” põe as tortas prontas no estoque da Casa, sem baixar ingredientes; “peguei 3 farinhas e 2 ovos” é a saída dos ingredientes. Pão de queijo e croissant são assados na Casa: “tirei 12 pães de queijo pro Córrego” vira produção de 12 assados (o congelado sai sozinho, 90 g cada) e envio dos assados para a loja. “Preciso de 1 caixa de leite no Cambuí” vira um pedido para a Casa, atendido com “levei o pedido”. “Amanhã vamos fazer 3 bolos” mostra os insumos e o que falta, e monta a compra em duas etapas. “Mínimo de açúcar é 5 kg” ou “o leite agora é Piracanjuba” atualizam o cadastro.</p>
       </section>
     </>
   );

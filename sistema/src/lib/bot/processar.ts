@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { criarClienteAdmin } from "@/lib/supabase/admin";
 import { brl, qtd } from "@/lib/tipos";
 import { interpretar, carregarLocais, type AcaoBot, type Imagem } from "./interpretar";
+import { textoFechamento } from "./rotina";
 import { transcrever, transcricaoConfigurada } from "./transcrever";
 import {
   baixarArquivo, cabecalho, enviarAck, enviarMensagem, esc, mostrarDigitando, nomeDe, removerBotoes, responderClique,
@@ -87,6 +88,9 @@ export async function processarUpdate(update: UpdateTelegram) {
     texto = texto.replace(/@\w+bot\b/gi, "").trim(); // menção ao bot em grupo
     if (!texto) return;
     if (/^\/(start|ajuda|help)/i.test(texto)) return void (await enviarMensagem(chat_id, AJUDA, env));
+    if (/^\/?(fechamento|resumo do dia|movimenta[çc][õo]es (de )?hoje)\s*$/i.test(texto)) {
+      return void (await enviarMensagem(chat_id, await textoFechamento(supabase, await carregarLocais(supabase)), env));
+    }
 
     if (conversa.pendente && SIM.test(texto)) {
       env.ack = env.ack ?? (await enviarAck(chat_id, "⏳ Registrando…", responderA));
@@ -300,12 +304,13 @@ async function salvarConversa(supabase: SupabaseClient, chat_id: number, pendent
 }
 
 /** Texto do que vai ser registrado. */
+type Ins = { id: string; nome: string; marca: string; unidade: string; origem_insumo_id?: string | null; origem_qtd?: number | null; origem?: { nome: string; unidade: string } | null };
 async function resumirAcoes(supabase: SupabaseClient, acoes: AcaoBot[]) {
   const locais = await carregarLocais(supabase);
   const ids = acoes.map((a) => a.insumo_id).filter((x): x is string => !!x);
   const pids = acoes.map((a) => a.produto_id).filter((x): x is string => !!x);
   const [{ data: insumos }, { data: produtos }] = await Promise.all([
-    ids.length ? supabase.from("insumos").select("id, nome, marca, unidade").in("id", ids) : Promise.resolve({ data: [] as { id: string; nome: string; marca: string; unidade: string }[] }),
+    ids.length ? supabase.from("insumos").select("id, nome, marca, unidade, origem_insumo_id, origem_qtd, origem:insumos!insumos_origem_insumo_id_fkey(nome, unidade)").in("id", ids).overrideTypes<Ins[]>() : Promise.resolve({ data: [] as Ins[] }),
     pids.length ? supabase.from("produtos").select("id, nome").in("id", pids) : Promise.resolve({ data: [] as { id: string; nome: string }[] }),
   ]);
   const nomeInsumo = (a: AcaoBot) => {
@@ -315,6 +320,11 @@ async function resumirAcoes(supabase: SupabaseClient, acoes: AcaoBot[]) {
     return a.novo_insumo ? `${a.novo_insumo.nome}${a.novo_insumo.marca ? ` ${a.novo_insumo.marca}` : ""} (novo)` : a.insumo_texto;
   };
   const unidade = (a: AcaoBot) => (a.tipo === "planejamento" ? "porções" : (insumos ?? []).find((x) => x.id === a.insumo_id)?.unidade ?? a.novo_insumo?.unidade ?? "");
+  const origem = (a: AcaoBot) => {
+    const i = ((insumos ?? []) as Ins[]).find((x) => x.id === a.insumo_id);
+    if (!i?.origem || !i.origem_qtd) return "";
+    return `sai sozinho ${qtd(Math.round(a.quantidade * Number(i.origem_qtd) * 1000) / 1000, i.origem.unidade)} de ${i.origem.nome}`;
+  };
   const local = (id: string | null) => locais.find((l) => l.id === id)?.nome ?? "?";
   return acoes.map((a) => {
     const base = qtd(a.quantidade, unidade(a));
@@ -324,7 +334,7 @@ async function resumirAcoes(supabase: SupabaseClient, acoes: AcaoBot[]) {
       case "envio": return `🚚 Envio ${local(a.origem_id)} → ${local(a.destino_id)}: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}${a.pedido_id ? " (atende pedido)" : ""}`;
       case "saida": return `🗑 Saída em ${local(a.local_id)} (${a.motivo ?? "outro"}): <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}`;
       case "contagem": return `📋 Contagem em ${local(a.local_id)}: <b>${esc(nomeInsumo(a))}</b> = ${esc(q)}`;
-      case "producao": return `👩‍🍳 Produção em ${local(a.local_id)}: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)} (entra pronto no estoque; os ingredientes você dá saída à parte)`;
+      case "producao": return `👩‍🍳 Produção em ${local(a.local_id)}: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)} (${origem(a) ? esc(origem(a)) : "entra pronto no estoque; os ingredientes você dá saída à parte"})`;
       case "planejamento": return `📅 Planejar: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}`;
       case "pedido": return `📦 Pedido para ${local(a.destino_id)} (sai de ${local(a.origem_id)}): <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}`;
       case "cancelar_pedido": return `🚫 Cancelar pedido: <b>${esc(nomeInsumo(a))}</b>`;

@@ -59,7 +59,14 @@ interface LinhaCatalogo {
 export interface Local { id: string; nome: string; padrao: boolean; ativo?: boolean; destino?: boolean }
 export interface Sugestao { insumo_id: string; nome: string; unidade: string; embalagem_qtd: number | null; embalagem_nome: string; saldo: number; comprar: number; motivo: string }
 export interface PedidoAberto { id: string; insumo_id: string; insumo: string; unidade: string; quantidade: number; origem: string; origem_id: string; destino: string; destino_id: string; pedido_em: string; observacao: string }
-export interface Catalogo { texto: string; locais: Local[]; produtos: string; resumo: string; sugestoes: Sugestao[]; pedidos: PedidoAberto[] }
+export interface Catalogo { texto: string; locais: Local[]; produtos: string; resumo: string; hoje: string; sugestoes: Sugestao[]; pedidos: PedidoAberto[] }
+
+/** Meia-noite de hoje em São Paulo, em ISO (para listar as movimentações do dia). */
+export function inicioHojeISO() {
+  const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  // UTC-3 o ano todo (Brasil sem horário de verão)
+  return `${hoje}T03:00:00.000Z`;
+}
 
 const dataBR = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
 const n1 = (v: number) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
@@ -72,17 +79,24 @@ export async function carregarLocais(supabase: SupabaseClient): Promise<Local[]>
 
 export async function carregarCatalogo(supabase: SupabaseClient): Promise<Catalogo> {
   const desde = new Date(Date.now() - 7 * 86400e3).toISOString();
-  const [{ data: linhas }, locais, { data: produtos }, { data: movs }, { count: notas }, { data: pedidosRaw }, { data: obsRaw }] = await Promise.all([
+  const [{ data: linhas }, locais, { data: produtos }, { data: movs }, { count: notas }, { data: pedidosRaw }, { data: obsRaw }, { data: movsHoje }] = await Promise.all([
     supabase.from("v_estoque_local").select("id, nome, marca, unidade, embalagem_qtd, embalagem_nome, estoque_minimo, tipo, local_id, local_nome, saldo, proximo_vencimento, qtd_vencida, qtd_vencendo_7d, dias_cobertura, custo_medio, consumo_diario").eq("ativo", true).order("nome"),
     carregarLocais(supabase),
     supabase.from("v_fichas_custo").select("produto_id, nome, rendimento, preparo").eq("tem_ficha", true).order("nome"),
     supabase.from("movimentos").select("tipo, motivo, quantidade, custo_unitario, local_id, local_contraparte").gte("criado_em", desde),
     supabase.from("notas_pendentes").select("id", { count: "exact", head: true }).is("processada_em", null),
     supabase.from("pedidos").select("id, insumo_id, quantidade, origem_id, destino_id, pedido_em, observacao, insumos(nome, unidade), origem:locais!pedidos_origem_id_fkey(nome), destino:locais!pedidos_destino_id_fkey(nome)").is("atendido_em", null).is("cancelado_em", null).order("pedido_em"),
-    supabase.from("insumos").select("id, observacao").eq("ativo", true).neq("observacao", ""),
+    supabase.from("insumos").select("id, nome, unidade, observacao, origem_insumo_id, origem_qtd").eq("ativo", true),
+    supabase.from("movimentos").select("criado_em, tipo, motivo, quantidade, local_id, local_contraparte, observacao, insumos(nome, unidade)").gte("criado_em", inicioHojeISO()).order("criado_em", { ascending: false }).limit(80),
   ]);
-  // Observações do cadastro viram "memória" do bot (ex.: "bolo gelado é sempre em pedaços").
-  const obsPorInsumo = new Map(((obsRaw ?? []) as { id: string; observacao: string }[]).map((o) => [o.id, o.observacao.replace(/\s+/g, " ").trim().slice(0, 160)]));
+  // Observações do cadastro viram "memória" do bot (ex.: "bolo gelado é sempre em pedaços"); origem = item cru que sai sozinho ao produzir.
+  type Extra = { id: string; nome: string; unidade: string; observacao: string; origem_insumo_id: string | null; origem_qtd: number | null };
+  const extras = (obsRaw ?? []) as Extra[];
+  const obsPorInsumo = new Map(extras.filter((o) => o.observacao).map((o) => [o.id, o.observacao.replace(/\s+/g, " ").trim().slice(0, 160)]));
+  const origemPorInsumo = new Map(extras.filter((o) => o.origem_insumo_id && Number(o.origem_qtd) > 0).map((o) => {
+    const org = extras.find((x) => x.id === o.origem_insumo_id);
+    return [o.id, org ? `${org.nome} (${n1(Number(o.origem_qtd))} ${org.unidade} por un; sai sozinho na produção)` : ""];
+  }));
   const porInsumo = new Map<string, LinhaCatalogo[]>();
   for (const l of (linhas ?? []) as LinhaCatalogo[]) {
     const lista = porInsumo.get(l.id) ?? [];
@@ -104,8 +118,17 @@ export async function carregarCatalogo(supabase: SupabaseClient): Promise<Catalo
     const custo = Number(i.custo_medio) > 0 ? ` | custo R$ ${n1(i.custo_medio)}/${i.unidade}` : "";
     const feito = i.tipo === "produzido" ? " | FEITO NA CASA" : "";
     const obs = obsPorInsumo.get(i.id);
-    return `${i.id} | ${i.nome}${i.marca ? ` (${i.marca})` : ""} | ${i.unidade}${emb}${custo}${minimo}${feito} | saldo: ${saldos}${abaixo}${obs ? ` | obs: ${obs}` : ""}`;
+    const origem = origemPorInsumo.get(i.id);
+    return `${i.id} | ${i.nome}${i.marca ? ` (${i.marca})` : ""} | ${i.unidade}${emb}${custo}${minimo}${feito}${origem ? ` | ASSADO DE: ${origem}` : ""} | saldo: ${saldos}${abaixo}${obs ? ` | obs: ${obs}` : ""}`;
   }).join("\n");
+
+  type MovHoje = { criado_em: string; tipo: string; motivo: string; quantidade: number; local_id: string; local_contraparte: string | null; observacao: string; insumos: { nome: string; unidade: string } | null };
+  const nomeLocal = (id: string | null) => locais.find((l) => l.id === id)?.nome.replace(" (depósito e produção)", "") ?? "?";
+  const hojeTexto = ((movsHoje ?? []) as unknown as MovHoje[]).map((m) => {
+    const hora = new Date(m.criado_em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+    const contra = m.local_contraparte ? (m.tipo === "saida" ? ` → ${nomeLocal(m.local_contraparte)}` : ` ← ${nomeLocal(m.local_contraparte)}`) : "";
+    return `${hora} | ${m.tipo} ${m.motivo} | ${m.insumos?.nome ?? "?"} ${n1(Number(m.quantidade))} ${m.insumos?.unidade ?? ""} | ${nomeLocal(m.local_id)}${contra}${m.observacao ? ` | ${m.observacao.replace(/^via Telegram: /, "").slice(0, 60)}` : ""}`;
+  }).join("\n") || "(nada ainda hoje)";
 
   const produtosTexto = ((produtos ?? []) as { produto_id: string; nome: string; rendimento: number; preparo: boolean }[])
     .map((p) => `${p.produto_id} | ${p.nome}${p.preparo ? " (preparo da casa)" : ""} | rende ${n1(p.rendimento)} porções por receita`).join("\n");
@@ -151,7 +174,7 @@ export async function carregarCatalogo(supabase: SupabaseClient): Promise<Catalo
     `Vendas do GrandChef baixadas automaticamente no Café Córrego nos últimos 7 dias: R$ ${n1(soma((x) => x.motivo === "venda"))} em custo de insumos, ${m.filter((x) => x.motivo === "venda").length} baixas.`,
     `Notas fotografadas aguardando lançamento: ${notas ?? 0}.`,
   ].join("\n");
-  return { texto, locais, produtos: produtosTexto, resumo: `${resumo}\n\nSUGESTÃO DE COMPRA (id | item | comprar | tem | motivo):\n${sugestaoTexto}\n\nPEDIDOS ABERTOS (id | item | de → para | quando):\n${pedidosTexto}`, sugestoes, pedidos };
+  return { texto, locais, produtos: produtosTexto, hoje: hojeTexto, resumo: `${resumo}\n\nSUGESTÃO DE COMPRA (id | item | comprar | tem | motivo):\n${sugestaoTexto}\n\nPEDIDOS ABERTOS (id | item | de → para | quando):\n${pedidosTexto}`, sugestoes, pedidos };
 }
 
 export interface Contexto {
@@ -164,7 +187,7 @@ export interface Contexto {
 export interface Imagem { data: string; media_type: "image/jpeg" | "image/png" | "image/webp" }
 
 export async function interpretar(supabase: SupabaseClient, mensagem: string, ctx: Contexto, imagem?: Imagem): Promise<RespostaBot> {
-  const { texto: catalogo, locais, produtos, resumo } = await carregarCatalogo(supabase);
+  const { texto: catalogo, locais, produtos, resumo, hoje: movimentosHoje } = await carregarCatalogo(supabase);
   const casa = locais.find((l) => l.padrao) ?? locais[0];
   const comEstoque = locais.filter((l) => l.ativo !== false);
   const destinos = locais.filter((l) => l.destino);
@@ -176,6 +199,8 @@ export async function interpretar(supabase: SupabaseClient, mensagem: string, ct
 COMO O ESTOQUE FUNCIONA:
 - A ${casa.nome} é o depósito e a cozinha de produção. A pessoa registra ali: compras (entrada), retiradas de ingredientes para produzir ("peguei 3 farinhas, 2 ovos" = saída motivo producao), itens prontos que ela fez ("fiz 3 tortas de morango" = produção, ENTRADA do item pronto) e o que levou para as lojas (envio).
 - Produção NÃO baixa os ingredientes da ficha técnica: a pessoa dá saída nos ingredientes à parte, do jeito dela. Só os itens marcados FEITO NA CASA no catálogo podem ser produzidos.
+- Exceção: itens marcados "ASSADO DE" (pão de queijo assado, croissant assado) são o cru transformado. Ao registrar a produção deles o sistema dá saída SOZINHO no cru (12 pães de queijo assados = sai 1,08 kg do congelado). Nunca proponha saída do cru junto.
+- Fluxo normal do pão de queijo e do croissant: a pessoa tira o congelado na Casa, assa, e o assado vai para a loja. "Tirei/peguei/assei 12 pães de queijo" ou "12 pães de queijo pro Córrego" = produção de 12 do item ASSADO na Casa + envio de 12 do ASSADO para a loja (se ela disse a loja; se não disse, pergunte se vai para alguma loja ou fica na Casa). Só envie o CONGELADO se a pessoa disser explicitamente que foi congelado/cru.
 - O Café Córrego tem estoque próprio: recebe o que a Casa envia (vira transferência) e é baixado AUTOMATICAMENTE pelas vendas do GrandChef (sistema do caixa) usando as fichas técnicas. Ninguém precisa dar saída manual no Córrego por venda. O Empório fica dentro do Café Córrego.
 - O Café Cambuí não tem estoque: o que vai para lá sai da Casa como envio e pronto.
 
@@ -205,6 +230,7 @@ Regras de interpretação:
 - FOTO DE NOTA/CUPOM: leia os itens, quantidades, tamanhos e valores da nota e proponha uma compra para cada item que combine com o catálogo; itens que não existem no catálogo viram perguntas (ou novo_insumo quando a nota deixa tudo claro: nome, tamanho, valor). Ignore taxas, descontos e totais. Se a foto não for uma nota legível, diga isso.
 - "Estoque", "estoque completo", "o que tem na Casa", "me manda o estoque" (sem citar item) = a lista COMPLETA de itens com saldo na ${casa.nome} (título com o nome da unidade, uma linha por item). "Estoque do Córrego" / "o que tem na loja" = a lista completa do Café Córrego. Nunca reaproveite uma lista anterior da conversa para responder isso. Itens zerados só aparecem se a pessoa perguntar por eles especificamente.
 - "Quanto foi pro Córrego essa semana?", "o que mandei pro Cambuí?", "quanto vendeu/baixou no Córrego?": responda com os envios e as vendas do RESUMO DA SEMANA.
+- "O que entrou/saiu hoje?", "o que movimentou hoje?", "o que já registrei?": responda com MOVIMENTAÇÕES DE HOJE, agrupando por tipo (compras, produção, retiradas, envios) e somando o mesmo item.
 - Se for só uma pergunta ("quanto tem de leite?", "o que está acabando?", "o que vence essa semana?", "quanto gastei?"), responda com os dados acima, sem ações, neste formato: título na primeira linha, depois uma linha por item/unidade começando com "• ", mostrando embalagens primeiro e a quantidade na unidade de controle entre parênteses, com até 1 casa decimal (ex.: "• Nescau: 62 latas (24,5 kg)"). Omita itens zerados, a menos que a pessoa pergunte por eles. Sem emoji e sem comentários extras nessas respostas.
 - Resposta curta, calorosa, sem jargão técnico. Nunca mostre ids.
 - Nada é gravado até a pessoa confirmar: nunca diga "anotado", "registrado" ou "feito" na resposta. Prefira "Entendi:" ou "Então é assim:".`;
@@ -223,7 +249,10 @@ PRODUTOS COM FICHA TÉCNICA (só para PLANEJAMENTO; id | nome | rendimento):
 ${produtos}
 
 RESUMO DA SEMANA:
-${resumo}`;
+${resumo}
+
+MOVIMENTAÇÕES DE HOJE (mais recentes primeiro; hora | tipo motivo | item quantidade | local):
+${movimentosHoje}`;
 
   const recentes = ctx.historico.slice(-10);
   const mensagens: Anthropic.MessageParam[] = recentes.map((h, k) => ({

@@ -1,6 +1,6 @@
 import { criarClienteAdmin } from "@/lib/supabase/admin";
-import { qtd } from "@/lib/tipos";
-import { carregarLocais } from "./interpretar";
+import { MOTIVOS, qtd, type Motivo } from "@/lib/tipos";
+import { carregarLocais, inicioHojeISO } from "./interpretar";
 import { cabecalho, enviarMensagem, esc } from "./telegram";
 
 interface Linha {
@@ -22,6 +22,89 @@ export function ehDomingo() {
 
 export function ehSegunda() {
   return new Date().toLocaleDateString("en-US", { weekday: "short", timeZone: "America/Sao_Paulo" }) === "Mon";
+}
+
+/** Pessoas liberadas (chat privado) + grupos da equipe. */
+async function carregarDestinatarios(supabase: ReturnType<typeof criarClienteAdmin>): Promise<Destinatario[]> {
+  const [{ data: dest }, { data: grupos }] = await Promise.all([
+    supabase.from("telegram_usuarios").select("chat_id, nome_telegram, perfil_id, local_padrao, avisos, lembrete_contagem").not("perfil_id", "is", null),
+    supabase.from("telegram_conversas").select("chat_id, titulo, local_padrao, avisos, lembrete_contagem").neq("tipo", "private"),
+  ]);
+  return [
+    ...((dest ?? []) as Destinatario[]),
+    ...((grupos ?? []) as { chat_id: number; titulo: string; local_padrao: string | null; avisos: boolean; lembrete_contagem: boolean }[])
+      .map((g) => ({ chat_id: g.chat_id, nome_telegram: g.titulo || "grupo", perfil_id: null, local_padrao: g.local_padrao, avisos: g.avisos, lembrete_contagem: g.lembrete_contagem, grupo: true })),
+  ];
+}
+
+/** Fechamento do dia (21h): tudo que entrou e saiu hoje, para quem recebe avisos. */
+export async function rodarFechamento() {
+  const supabase = criarClienteAdmin();
+  const [destinatarios, locais] = await Promise.all([carregarDestinatarios(supabase), carregarLocais(supabase)]);
+  const texto = await textoFechamento(supabase, locais);
+  let enviados = 0;
+  const falhas: FalhaEnvio[] = [];
+  for (const d of destinatarios.filter((d) => d.avisos)) {
+    try {
+      await enviarMensagem(d.chat_id, texto);
+      enviados++;
+    } catch (e) {
+      const erro = e instanceof Error ? e.message : String(e);
+      falhas.push({ chat_id: d.chat_id, nome: d.nome_telegram || String(d.chat_id), erro });
+      console.error(`Telegram: não enviou fechamento para ${d.chat_id}: ${erro}`);
+    }
+  }
+  return { enviados, falhas };
+}
+
+/** As movimentações de hoje (desde 0h em São Paulo), agrupadas por tipo e por item. Também responde "fechamento" no bot. */
+export async function textoFechamento(supabase: ReturnType<typeof criarClienteAdmin>, locais: { id: string; nome: string }[]) {
+  type M = { tipo: string; motivo: string; quantidade: number; custo_unitario: number; local_id: string; local_contraparte: string | null; insumo_id: string; insumos: { nome: string; unidade: string } | null };
+  const { data } = await supabase.from("movimentos").select("tipo, motivo, quantidade, custo_unitario, local_id, local_contraparte, insumo_id, insumos(nome, unidade)").gte("criado_em", inicioHojeISO());
+  const m = (data ?? []) as unknown as M[];
+  const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const nomeLocal = (id: string | null) => (locais.find((l) => l.id === id)?.nome ?? "?").replace(" (depósito e produção)", "").replace("Café ", "");
+  type G = { nome: string; unidade: string; q: number; v: number; chave2: string | null };
+  const agrupar = (f: (x: M) => boolean, chave2: (x: M) => string | null = () => null) => {
+    const map = new Map<string, G>();
+    for (const x of m.filter(f)) {
+      const k = `${x.insumo_id}|${chave2(x) ?? ""}`;
+      const g = map.get(k) ?? { nome: x.insumos?.nome ?? "?", unidade: x.insumos?.unidade ?? "", q: 0, v: 0, chave2: chave2(x) };
+      g.q += Number(x.quantidade); g.v += Number(x.quantidade) * Number(x.custo_unitario);
+      map.set(k, g);
+    }
+    return [...map.values()].sort((a, b) => b.v - a.v);
+  };
+  const q = (g: G) => qtd(Math.round(g.q * 1000) / 1000, g.unidade);
+  const lista = (itens: G[], linha: (g: G) => string, max = 15) =>
+    itens.slice(0, max).map(linha).join("\n") + (itens.length > max ? `\n• … e mais ${itens.length - max} itens` : "");
+  const total = (itens: G[]) => itens.reduce((s, g) => s + g.v, 0);
+
+  const compras = agrupar((x) => x.tipo === "entrada" && x.motivo === "compra");
+  const producao = agrupar((x) => x.tipo === "entrada" && x.motivo === "producao");
+  const retiradas = agrupar((x) => x.tipo === "saida" && x.motivo === "producao");
+  const envios = agrupar((x) => x.tipo === "saida" && (x.motivo === "envio" || x.motivo === "transferencia_saida"), (x) => x.local_contraparte);
+  const vendas = agrupar((x) => x.tipo === "saida" && x.motivo === "venda", (x) => x.local_id);
+  const perdas = agrupar((x) => x.tipo === "saida" && ["desperdicio", "consumo_equipe", "cortesia", "degustacao", "outro"].includes(x.motivo), (x) => x.motivo);
+  const ajustes = agrupar((x) => x.motivo === "ajuste_entrada" || x.motivo === "ajuste_saida", (x) => x.motivo);
+  const estornos = agrupar((x) => x.motivo === "devolucao");
+
+  const blocos: string[] = [];
+  if (compras.length) blocos.push(`🛒 <b>Compras</b> (${brl(total(compras))})\n${lista(compras, (g) => `• ${esc(g.nome)}: ${q(g)} (${brl(g.v)})`)}`);
+  if (producao.length) blocos.push(`👩‍🍳 <b>Produção</b> (itens prontos)\n${lista(producao, (g) => `• ${esc(g.nome)}: ${q(g)}`)}`);
+  if (retiradas.length) blocos.push(`🥣 <b>Retirado para produzir</b> (${brl(total(retiradas))})\n${lista(retiradas, (g) => `• ${esc(g.nome)}: ${q(g)}`)}`);
+  if (envios.length) blocos.push(`🚚 <b>Envios para as lojas</b> (${brl(total(envios))})\n${lista(envios, (g) => `• ${esc(g.nome)}: ${q(g)} → ${esc(nomeLocal(g.chave2))}`)}`);
+  if (vendas.length) {
+    const porLoja = new Map<string, { n: number; v: number }>();
+    for (const g of vendas) { const p = porLoja.get(g.chave2 ?? "") ?? { n: 0, v: 0 }; p.n++; p.v += g.v; porLoja.set(g.chave2 ?? "", p); }
+    blocos.push(`🧾 <b>Vendas baixadas pelo GrandChef</b>\n${[...porLoja.entries()].map(([loc, p]) => `• ${esc(nomeLocal(loc))}: ${p.n} itens, ${brl(p.v)} em custo`).join("\n")}`);
+  }
+  if (perdas.length) blocos.push(`🗑 <b>Perdas e outras saídas</b> (${brl(total(perdas))})\n${lista(perdas, (g) => `• ${esc(g.nome)}: ${q(g)} (${esc(MOTIVOS[g.chave2 as Motivo]?.rotulo ?? g.chave2 ?? "")})`)}`);
+  if (ajustes.length) blocos.push(`📋 <b>Contagens</b>\n${lista(ajustes, (g) => `• ${esc(g.nome)}: ${g.chave2 === "ajuste_entrada" ? "sobrou" : "faltou"} ${q(g)}`)}`);
+  if (estornos.length) blocos.push(`↩️ <b>Estornos</b>\n${lista(estornos, (g) => `• ${esc(g.nome)}: ${q(g)}`)}`);
+  const titulo = cabecalho("📒", "Movimentações de hoje", hojeBR());
+  if (!blocos.length) return `${titulo}Nenhuma movimentação registrada hoje.`;
+  return `${titulo}${m.length} lançamentos no dia.\n\n${blocos.join("\n\n")}`;
 }
 
 /** Rotina diária: avisos de estoque para quem pediu e, na segunda, lembrete de contagem. */
