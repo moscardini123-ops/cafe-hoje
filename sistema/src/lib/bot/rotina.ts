@@ -64,7 +64,7 @@ function inicioJanelaFechamento() {
 }
 
 /** As movimentações desde ontem às 21h, agrupadas por tipo e por item. Também responde "fechamento" no bot. */
-export async function textoFechamento(supabase: ReturnType<typeof criarClienteAdmin>, locais: { id: string; nome: string }[]) {
+export async function textoFechamento(supabase: ReturnType<typeof criarClienteAdmin>, locais: { id: string; nome: string; padrao?: boolean }[]) {
   type M = { tipo: string; motivo: string; quantidade: number; custo_unitario: number; local_id: string; local_contraparte: string | null; insumo_id: string; insumos: { nome: string; unidade: string } | null };
   const { data } = await supabase.from("movimentos").select("tipo, motivo, quantidade, custo_unitario, local_id, local_contraparte, insumo_id, insumos(nome, unidade)").gte("criado_em", inicioJanelaFechamento());
   const m = (data ?? []) as unknown as M[];
@@ -89,7 +89,9 @@ export async function textoFechamento(supabase: ReturnType<typeof criarClienteAd
   const compras = agrupar((x) => x.tipo === "entrada" && x.motivo === "compra");
   const producao = agrupar((x) => x.tipo === "entrada" && x.motivo === "producao");
   const retiradas = agrupar((x) => x.tipo === "saida" && x.motivo === "producao");
-  const envios = agrupar((x) => x.tipo === "saida" && (x.motivo === "envio" || x.motivo === "transferencia_saida"), (x) => x.local_contraparte);
+  const casaId = (locais.find((l) => l.padrao) ?? locais[0])?.id;
+  const envios = agrupar((x) => x.tipo === "saida" && (x.motivo === "envio" || x.motivo === "transferencia_saida") && x.local_contraparte !== casaId, (x) => x.local_contraparte);
+  const devolucoes = agrupar((x) => x.tipo === "saida" && x.motivo === "transferencia_saida" && x.local_contraparte === casaId, (x) => x.local_id);
   const vendas = agrupar((x) => x.tipo === "saida" && x.motivo === "venda", (x) => x.local_id);
   const perdas = agrupar((x) => x.tipo === "saida" && ["desperdicio", "consumo_equipe", "cortesia", "degustacao", "outro"].includes(x.motivo), (x) => x.motivo);
   const ajustes = agrupar((x) => x.motivo === "ajuste_entrada" || x.motivo === "ajuste_saida", (x) => x.motivo);
@@ -100,6 +102,7 @@ export async function textoFechamento(supabase: ReturnType<typeof criarClienteAd
   if (producao.length) blocos.push(`👩‍🍳 <b>Produção</b> (itens prontos)\n${lista(producao, (g) => `• ${esc(g.nome)}: ${q(g)}`)}`);
   if (retiradas.length) blocos.push(`🥣 <b>Retirado para produzir</b> (${brl(total(retiradas))})\n${lista(retiradas, (g) => `• ${esc(g.nome)}: ${q(g)}`)}`);
   if (envios.length) blocos.push(`🚚 <b>Envios para as lojas</b> (${brl(total(envios))})\n${lista(envios, (g) => `• ${esc(g.nome)}: ${q(g)} → ${esc(nomeLocal(g.chave2))}`)}`);
+  if (devolucoes.length) blocos.push(`↩️ <b>Voltou para a Casa</b> (${brl(total(devolucoes))})\n${lista(devolucoes, (g) => `• ${esc(g.nome)}: ${q(g)} ← ${esc(nomeLocal(g.chave2))}`)}`);
   if (vendas.length) {
     const porLoja = new Map<string, { n: number; v: number }>();
     for (const g of vendas) { const p = porLoja.get(g.chave2 ?? "") ?? { n: 0, v: 0 }; p.n++; p.v += g.v; porLoja.set(g.chave2 ?? "", p); }
@@ -217,13 +220,14 @@ function blocoVendas(gc: { dia: string; pedidos: number; faturamento: number; re
 }
 
 /** A semana do estoque em números: compras, desperdício, produção, envios para as lojas, diferenças de contagem, itens que mais saíram. */
-async function resumoSemanal(supabase: ReturnType<typeof criarClienteAdmin>, locais: { id: string; nome: string }[]) {
+async function resumoSemanal(supabase: ReturnType<typeof criarClienteAdmin>, locais: { id: string; nome: string; padrao?: boolean }[]) {
   const desde = new Date(Date.now() - 7 * 86400e3).toISOString();
   const periodo = `${dataBR(desde).slice(0, 5)} a ${dataBR(new Date().toISOString()).slice(0, 5)}`;
   const { data } = await supabase.from("movimentos").select("tipo, motivo, quantidade, custo_unitario, local_id, local_contraparte, insumo_id, lote_id, insumos(nome, unidade)").gte("criado_em", desde);
   type M = { tipo: string; motivo: string; quantidade: number; custo_unitario: number; local_id: string; local_contraparte: string | null; insumo_id: string; lote_id: string | null; sem_lote?: boolean; insumos: { nome: string; unidade: string } | null };
   const m = ((data ?? []) as unknown as M[]).map((x) => ({ ...x, sem_lote: x.tipo === "saida" && !x.lote_id }));
-  const envio = (x: M) => x.motivo === "envio" || x.motivo === "transferencia_saida";
+  const casaId = (locais.find((l) => l.padrao) ?? locais[0])?.id;
+  const envio = (x: M) => (x.motivo === "envio" || x.motivo === "transferencia_saida") && x.local_contraparte !== casaId;
   const valor = (f: (x: M) => boolean) => m.filter(f).reduce((s, x) => s + Number(x.quantidade) * Number(x.custo_unitario), 0);
   const conta = (f: (x: M) => boolean) => m.filter(f).length;
   const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });

@@ -386,12 +386,13 @@ async function resumirAcoes(supabase: SupabaseClient, acoes: AcaoBot[]) {
     return `sai sozinho ${qtd(Math.round(a.quantidade * Number(i.origem_qtd) * 1000) / 1000, i.origem.unidade)} de ${i.origem.nome}`;
   };
   const local = (id: string | null) => locais.find((l) => l.id === id)?.nome ?? "?";
+  const casaId = (locais.find((l) => l.padrao) ?? locais[0])?.id;
   return acoes.map((a) => {
     const base = qtd(a.quantidade, unidade(a));
     const q = `${base}${a.como_contou && a.como_contou !== base ? ` (${a.como_contou})` : ""}`;
     switch (a.tipo) {
       case "compra": return `🛒 Compra em ${local(a.local_id)}: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}${a.custo_total ? `, ${brl(a.custo_total)}` : ", sem valor"}${a.validade ? `, vence ${a.validade.split("-").reverse().join("/")}` : ""}`;
-      case "envio": return `🚚 Envio ${local(a.origem_id)} → ${local(a.destino_id)}: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}${a.pedido_id ? " (atende pedido)" : ""}`;
+      case "envio": return `${a.destino_id === casaId ? "↩️ Devolução" : "🚚 Envio"} ${local(a.origem_id)} → ${local(a.destino_id)}: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}${a.pedido_id ? " (atende pedido)" : ""}`;
       case "saida": return `🗑 Saída em ${local(a.local_id)} (${a.motivo ?? "outro"}): <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}`;
       case "contagem": return `📋 Contagem em ${local(a.local_id)}: <b>${esc(nomeInsumo(a))}</b> = ${esc(q)}`;
       case "producao": return `👩‍🍳 Produção em ${local(a.local_id)}: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)} (${origem(a) ? esc(origem(a)) : "entra pronto no estoque; os ingredientes você dá saída à parte"})`;

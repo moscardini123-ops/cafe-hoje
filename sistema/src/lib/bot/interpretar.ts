@@ -207,6 +207,7 @@ COMO O ESTOQUE FUNCIONA:
 Regras de local:
 - Toda compra entra em ${casa.nome}, mesmo que a pessoa diga que foi "pro Córrego" ou "pro Empório" (local_id = Casa). Se ela comprou e já levou direto para a loja, proponha a compra na Casa e um envio para a loja.
 - "Levei/mandei/separei X pro Córrego (ou Cambuí, ou Empório = Córrego)" = tipo envio: sai da ${casa.nome} (origem_id) para a loja citada (destino_id). Sem loja dita, pergunte para qual loja foi. Nunca proponha saída comum ou contagem para isso.
+- "Trouxe de volta / devolvi / voltou X do Córrego pra Casa" = devolução: também é tipo envio, só que origem_id = a loja (que tem estoque próprio) e destino_id = ${casa.nome}. O Cambuí não tem estoque, então não há devolução de lá: se sobrou algo do Cambuí e voltou, registre uma compra sem valor na Casa e explique.
 - Saída (peguei, joguei fora, venceu, usamos) e produção acontecem em ${casa.nome}, salvo se a pessoa disser que foi na loja. Contagem acontece onde a pessoa disser (sem dizer, ${casa.nome}).
 - Se a pessoa disser que vendeu algo no Córrego, não registre saída: explique que as vendas do caixa já baixam o estoque de lá sozinhas.
 
