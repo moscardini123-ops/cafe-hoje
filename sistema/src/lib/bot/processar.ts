@@ -394,7 +394,7 @@ async function resumirAcoes(supabase: SupabaseClient, acoes: AcaoBot[]) {
       case "compra": return `🛒 Compra em ${local(a.local_id)}: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}${a.custo_total ? `, ${brl(a.custo_total)}` : ", sem valor"}${a.validade ? `, vence ${a.validade.split("-").reverse().join("/")}` : ""}`;
       case "envio": return `${a.destino_id === casaId ? "↩️ Devolução" : "🚚 Envio"} ${local(a.origem_id)} → ${local(a.destino_id)}: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}${a.pedido_id ? " (atende pedido)" : ""}`;
       case "saida": return `🗑 Saída em ${local(a.local_id)} (${a.motivo ?? "outro"}): <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}`;
-      case "contagem": return `📋 Contagem em ${local(a.local_id)}: <b>${esc(nomeInsumo(a))}</b> = ${esc(q)}`;
+      case "contagem": return `📋 Contagem em ${local(a.local_id)}: <b>${esc(nomeInsumo(a))}</b> = ${esc(q)}${a.validade ? `, vence ${a.validade.split("-").reverse().join("/")}` : ""}`;
       case "producao": return `👩‍🍳 Produção em ${local(a.local_id)}: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)} (${origem(a) ? esc(origem(a)) : "entra pronto no estoque; os ingredientes você dá saída à parte"})`;
       case "planejamento": return `📅 Planejar: <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}`;
       case "pedido": return `📦 Pedido para ${local(a.destino_id)} (sai de ${local(a.origem_id)}): <b>${esc(nomeInsumo(a))}</b>, ${esc(q)}`;
