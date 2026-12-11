@@ -420,7 +420,7 @@ async function resumirAcoes(supabase: SupabaseClient, acoes: AcaoBot[]) {
 async function aplicar(supabase: SupabaseClient, p: Pendente): Promise<{ texto: string; em: string | null }> {
   const locais = await carregarLocais(supabase);
   const casa = (locais.find((l) => l.padrao) ?? locais[0]).id;
-  const { data: autor } = await supabase.from("telegram_usuarios").select("local_padrao").eq("chat_id", p.autor).maybeSingle();
+  const { data: autor } = await supabase.from("telegram_usuarios").select("local_padrao, apelido").eq("chat_id", p.autor).maybeSingle();
   const padrao = autor?.local_padrao ?? casa;
   const prontas = [];
   for (const a of p.acoes) {
@@ -479,7 +479,25 @@ async function aplicar(supabase: SupabaseClient, p: Pendente): Promise<{ texto: 
     await supabase.from("notas_pendentes").update({ processada_em: new Date().toISOString(), processada_por: p.perfil_id }).eq("id", p.nota_id);
   }
   const em = resultados.find((r) => r.ok && r.em && !["pedido", "cancelar_pedido", "cadastro"].includes(r.tipo ?? ""))?.em ?? null;
-  return { texto: `${cabecalho("✅", todosOk ? "Registrado" : "Registrado em parte")}${linhas.join("\n")}`, em };
+  const obrigado = resultados.some((r) => r.ok) ? `\n\n${agradecer(autor?.apelido)}` : "";
+  return { texto: `${cabecalho("✅", todosOk ? "Registrado" : "Registrado em parte")}${linhas.join("\n")}${obrigado}`, em };
+}
+
+const AGRADECIMENTOS = [
+  "Obrigado, {nome}! Cada registro desses deixa o estoque mais certo. 💛",
+  "Valeu, {nome}! Com você lançando assim, o controle fica redondinho. 🙌",
+  "Obrigado por registrar, {nome}! Isso ajuda demais a casa toda. ☕",
+  "Boa, {nome}! Mais um lançamento certinho. Obrigado! 👏",
+  "Valeu demais, {nome}! É assim que a gente sabe o que tem e o que falta. 💛",
+  "Obrigado, {nome}! Estoque em dia é trabalho de equipe, e você está fazendo a sua parte. ✨",
+  "Que capricho, {nome}! Obrigado por manter tudo anotado. 🙏",
+  "Registrado e agradecido, {nome}! Você faz o sistema funcionar. ☕💛",
+];
+/** Frase curta e calorosa no fim de cada registro, variando a cada vez. Usa o apelido cadastrado (sem apelido, sai sem nome). */
+function agradecer(apelido?: string | null) {
+  const primeiro = (apelido ?? "").trim().split(/\s+/)[0];
+  const frase = AGRADECIMENTOS[Math.floor(Math.random() * AGRADECIMENTOS.length)];
+  return esc(primeiro ? frase.replace("{nome}", primeiro) : frase.replace(", {nome}", "").replace(" {nome}", ""));
 }
 
 /** Foto: guarda na Caixa de notas e tenta ler os itens para propor a compra. */
